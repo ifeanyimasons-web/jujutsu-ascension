@@ -1,0 +1,38 @@
+{
+  "name": "JujutsuAscension",
+  "tree": {
+    "$className": "DataModel",
+
+    "ReplicatedFirst": {
+      "$className": "ReplicatedFirst",
+      "$ignoreUnknownInstances": true,
+      "LoadingScreen": { "$path": "src/ReplicatedFirst/LoadingScreen.client.lua" }
+    },
+
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "$ignoreUnknownInstances": true,
+      "ClanConfig": { "$path": "src/ReplicatedStorage/ClanConfig.lua" },
+      "CTConfig": { "$path": "src/ReplicatedStorage/CTConfig.lua" },
+      "CombatConfig": { "$path": "src/ReplicatedStorage/CombatConfig.lua" }
+    },
+
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "$ignoreUnknownInstances": true,
+      "ClanServer": { "$path": "src/ServerScriptService/ClanServer.server.lua" },
+      "CTServer": { "$path": "src/ServerScriptService/CTServer.server.lua" },
+      "CombatServer": { "$path": "src/ServerScriptService/CombatServer.server.lua" }
+    },
+
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "$ignoreUnknownInstances": true,
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "$ignoreUnknownInstances": true,
+        "CombatClient": { "$path": "src/StarterPlayerScripts/CombatClient.client.lua" }
+      }
+    }
+  }
+}

@@ -1,0 +1,740 @@
+-- LoadingScreen (LocalScript) — put in ReplicatedFirst
+-- Jujutsu Ascension loading screen + main menu + clan spin
+
+local ReplicatedFirst = game:GetService("ReplicatedFirst")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local ContentProvider = game:GetService("ContentProvider")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local StarterGui = game:GetService("StarterGui")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+ReplicatedFirst:RemoveDefaultLoadingScreen()
+pcall(StarterGui.SetCoreGuiEnabled, StarterGui, Enum.CoreGuiType.All, false)
+
+---------------------------------------------------------------------
+-- SETTINGS (change these however you like)
+---------------------------------------------------------------------
+local GAME_TITLE = "JUJUTSU ASCENSION"
+local MIN_LOAD_TIME = 4 -- seconds; stops the screen from flashing by too fast
+local ACCENT = Color3.fromRGB(140, 60, 255) -- cursed energy purple
+local ACCENT_2 = Color3.fromRGB(255, 70, 140) -- pink highlight
+local TIPS = {
+	"Tip: Higher grade curses drop more XP.",
+	"Tip: Blocking reduces incoming damage.",
+	"Tip: Watch your cursed energy before using techniques.",
+	"Tip: Reach Special Grade to unlock your Domain Expansion.",
+	"Tip: Dash to escape when a curse is about to hit you.",
+}
+
+---------------------------------------------------------------------
+-- UI HELPERS
+---------------------------------------------------------------------
+local function create(className, props)
+	local inst = Instance.new(className)
+	for key, value in props do
+		if key ~= "Parent" then
+			inst[key] = value
+		end
+	end
+	inst.Parent = props.Parent
+	return inst
+end
+
+local function corner(parent, radius)
+	return create("UICorner", { CornerRadius = radius or UDim.new(1, 0), Parent = parent })
+end
+
+-- A dark button with a glowing outline that grows when you hover it
+local function makeButton(text, position, size, strokeColor, hoverColor, parent)
+	local button = create("TextButton", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = position,
+		Size = size,
+		BackgroundColor3 = Color3.fromRGB(25, 15, 40),
+		AutoButtonColor = false,
+		Text = text,
+		Font = Enum.Font.GothamBlack,
+		TextColor3 = Color3.new(1, 1, 1),
+		TextSize = 24,
+		Parent = parent,
+	})
+	corner(button, UDim.new(0, 10))
+	local stroke = create("UIStroke", {
+		Color = strokeColor,
+		Thickness = 2,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		Parent = button,
+	})
+	local bigSize = UDim2.new(size.X.Scale, size.X.Offset + 15, size.Y.Scale, size.Y.Offset + 4)
+	button.MouseEnter:Connect(function()
+		TweenService:Create(button, TweenInfo.new(0.15), { Size = bigSize }):Play()
+		TweenService:Create(stroke, TweenInfo.new(0.15), { Color = hoverColor, Thickness = 3 }):Play()
+	end)
+	button.MouseLeave:Connect(function()
+		TweenService:Create(button, TweenInfo.new(0.15), { Size = size }):Play()
+		TweenService:Create(stroke, TweenInfo.new(0.15), { Color = strokeColor, Thickness = 2 }):Play()
+	end)
+	return button
+end
+
+---------------------------------------------------------------------
+-- BUILD THE LOADING SCREEN
+---------------------------------------------------------------------
+local gui = create("ScreenGui", {
+	Name = "LoadingScreen",
+	IgnoreGuiInset = true,
+	ResetOnSpawn = false,
+	DisplayOrder = 100,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	Parent = playerGui,
+})
+
+local root = create("Frame", {
+	Size = UDim2.fromScale(1, 1),
+	BackgroundColor3 = Color3.fromRGB(8, 6, 14),
+	BorderSizePixel = 0,
+	Parent = gui,
+})
+create("UIGradient", {
+	Rotation = 90,
+	Color = ColorSequence.new(Color3.fromRGB(35, 12, 60), Color3.fromRGB(5, 3, 10)),
+	Parent = root,
+})
+
+local particleLayer = create("Frame", {
+	Size = UDim2.fromScale(1, 1),
+	BackgroundTransparency = 1,
+	ClipsDescendants = true,
+	Parent = root,
+})
+
+local title = create("TextLabel", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.4),
+	Size = UDim2.new(0.85, 0, 0, 90),
+	BackgroundTransparency = 1,
+	Text = GAME_TITLE,
+	Font = Enum.Font.GothamBlack,
+	TextColor3 = Color3.new(1, 1, 1),
+	TextScaled = true,
+	Parent = root,
+})
+create("UITextSizeConstraint", { MaxTextSize = 80, Parent = title })
+local titleGlow = create("UIStroke", {
+	Color = ACCENT,
+	Thickness = 3,
+	Transparency = 0.6,
+	Parent = title,
+})
+
+local barBack = create("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.7),
+	Size = UDim2.new(0.45, 0, 0, 8),
+	BackgroundColor3 = Color3.fromRGB(30, 22, 48),
+	BorderSizePixel = 0,
+	Parent = root,
+})
+corner(barBack)
+
+local barFill = create("Frame", {
+	Size = UDim2.fromScale(0, 1),
+	BackgroundColor3 = Color3.new(1, 1, 1),
+	BorderSizePixel = 0,
+	Parent = barBack,
+})
+corner(barFill)
+create("UIGradient", { Color = ColorSequence.new(ACCENT, ACCENT_2), Parent = barFill })
+
+local status = create("TextLabel", {
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.5, 0, 0.7, 14),
+	Size = UDim2.new(0.45, 0, 0, 20),
+	BackgroundTransparency = 1,
+	Text = "Gathering cursed energy... 0%",
+	Font = Enum.Font.GothamMedium,
+	TextColor3 = Color3.fromRGB(200, 190, 230),
+	TextSize = 16,
+	Parent = root,
+})
+
+local tipLabel = create("TextLabel", {
+	AnchorPoint = Vector2.new(0.5, 1),
+	Position = UDim2.new(0.5, 0, 1, -30),
+	Size = UDim2.new(0.8, 0, 0, 22),
+	BackgroundTransparency = 1,
+	Text = TIPS[math.random(#TIPS)],
+	Font = Enum.Font.Gotham,
+	TextColor3 = Color3.fromRGB(150, 140, 175),
+	TextSize = 16,
+	Parent = root,
+})
+
+-- Main menu buttons (hidden until loading finishes)
+local playButton = makeButton("PLAY", UDim2.fromScale(0.5, 0.6), UDim2.fromOffset(240, 56), ACCENT, ACCENT_2, root)
+local spinClanButton = makeButton(
+	"SPIN CLAN",
+	UDim2.new(0.5, 0, 0.6, 70),
+	UDim2.fromOffset(240, 50),
+	Color3.fromRGB(255, 200, 60),
+	Color3.fromRGB(255, 240, 150),
+	root
+)
+spinClanButton.TextSize = 20
+local spinCTButton = makeButton(
+	"SPIN CT",
+	UDim2.new(0.5, 0, 0.6, 132),
+	UDim2.fromOffset(240, 50),
+	Color3.fromRGB(255, 70, 90),
+	Color3.fromRGB(255, 160, 170),
+	root
+)
+spinCTButton.TextSize = 20
+playButton.Visible = false
+spinClanButton.Visible = false
+spinCTButton.Visible = false
+
+---------------------------------------------------------------------
+-- EFFECTS
+---------------------------------------------------------------------
+-- Pulsing glow on the title
+TweenService:Create(
+	titleGlow,
+	TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+	{ Transparency = 0, Thickness = 5 }
+):Play()
+
+-- Cursed energy particles floating upward
+task.spawn(function()
+	while gui.Parent do
+		local size = math.random(3, 7)
+		local startX = math.random()
+		local particle = create("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(startX, 1.05),
+			Size = UDim2.fromOffset(size, size),
+			BackgroundColor3 = math.random() < 0.75 and ACCENT or ACCENT_2,
+			BackgroundTransparency = 0.2,
+			BorderSizePixel = 0,
+			Parent = particleLayer,
+		})
+		corner(particle)
+		local duration = math.random(40, 75) / 10
+		local tween = TweenService:Create(particle, TweenInfo.new(duration, Enum.EasingStyle.Linear), {
+			Position = UDim2.fromScale(startX + (math.random() - 0.5) * 0.15, -0.05),
+			BackgroundTransparency = 1,
+		})
+		tween.Completed:Connect(function()
+			particle:Destroy()
+		end)
+		tween:Play()
+		task.wait(0.08)
+	end
+end)
+
+-- Rotate tips
+task.spawn(function()
+	while gui.Parent do
+		task.wait(4)
+		TweenService:Create(tipLabel, TweenInfo.new(0.3), { TextTransparency = 1 }):Play()
+		task.wait(0.3)
+		tipLabel.Text = TIPS[math.random(#TIPS)]
+		TweenService:Create(tipLabel, TweenInfo.new(0.3), { TextTransparency = 0 }):Play()
+	end
+end)
+
+---------------------------------------------------------------------
+-- LOADING
+---------------------------------------------------------------------
+local startTime = os.clock()
+local realProgress = 0
+local shownProgress = 0
+
+-- Smoothly animate the bar; it can't finish faster than MIN_LOAD_TIME
+local barConnection = RunService.RenderStepped:Connect(function(dt)
+	local timeCap = math.clamp((os.clock() - startTime) / MIN_LOAD_TIME, 0, 1)
+	local target = math.min(realProgress, timeCap)
+	shownProgress += (target - shownProgress) * math.min(dt * 8, 1)
+	barFill.Size = UDim2.fromScale(shownProgress, 1)
+	status.Text = ("Gathering cursed energy... %d%%"):format(math.floor(shownProgress * 100 + 0.5))
+end)
+
+if not game:IsLoaded() then
+	game.Loaded:Wait()
+end
+
+-- Collect things that have images, sounds, meshes or animations to preload
+local CONTENT_CLASSES = {
+	Decal = true,
+	Texture = true,
+	ImageLabel = true,
+	ImageButton = true,
+	Sound = true,
+	MeshPart = true,
+	SpecialMesh = true,
+	Animation = true,
+	ParticleEmitter = true,
+}
+local assets = {}
+for _, container in { workspace, ReplicatedStorage, game:GetService("Lighting"), StarterGui } do
+	for _, descendant in container:GetDescendants() do
+		if CONTENT_CLASSES[descendant.ClassName] then
+			table.insert(assets, descendant)
+		end
+	end
+end
+
+local CHUNK = 10
+local total = #assets
+for i = 1, total, CHUNK do
+	local last = math.min(i + CHUNK - 1, total)
+	pcall(ContentProvider.PreloadAsync, ContentProvider, table.move(assets, i, last, 1, {}))
+	realProgress = last / total
+end
+realProgress = 1
+
+while shownProgress < 0.995 do
+	task.wait()
+end
+barConnection:Disconnect()
+barFill.Size = UDim2.fromScale(1, 1)
+status.Text = "Ready"
+
+---------------------------------------------------------------------
+-- SPIN SCREENS (one design, used for both Clan and CT)
+---------------------------------------------------------------------
+local GRAY = Color3.fromRGB(120, 120, 130)
+local BIG_REVEAL = { ["Special Grade"] = true, ["Disaster Grade"] = true, ["Calamity Grade"] = true }
+
+local function formatChance(chance)
+	if chance % 1 == 0 then
+		return ("%d%%"):format(chance)
+	end
+	return ("%.1f%%"):format(chance)
+end
+
+--[[ spec fields:
+	Title        text at the top
+	YourLabel    text above the current item
+	ConfigName   ModuleScript name in ReplicatedStorage
+	ItemsKey     list of items inside the config (e.g. "Clans")
+	GetItem      config function that finds an item by name (e.g. "GetClan")
+	RowDetail    item field shown on the right of each side-list row
+	RemotesName  folder name in ReplicatedStorage made by the server script
+	GetFn        RemoteFunction that returns the player's data
+	SpinFn       RemoteFunction that spins
+	Field        field in the server's reply holding the result (e.g. "Clan")
+	ServerName   server script name, for the error message
+	EmptyText    shown when the player has nothing yet
+]]
+local function createSpinScreen(spec)
+	local screen = create("Frame", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.new(0, 0, 0),
+		BorderSizePixel = 0,
+		Visible = false,
+		ZIndex = 10,
+		Parent = gui,
+	})
+
+	local config, remotes
+	local resolved = false
+	local rows = {} -- [itemName] = row frame in the side lists
+	local data = nil -- reply from the server
+	local spinning = false
+
+	local titleLabel = create("TextLabel", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 30),
+		Size = UDim2.new(0.4, 0, 0, 50),
+		BackgroundTransparency = 1,
+		Text = spec.Title,
+		Font = Enum.Font.GothamBlack,
+		TextSize = 44,
+		TextColor3 = Color3.new(1, 1, 1),
+		Parent = screen,
+	})
+	create("UIStroke", { Color = ACCENT, Thickness = 2, Transparency = 0.3, Parent = titleLabel })
+
+	local function centerLabel(position, height, text, font, size, color)
+		return create("TextLabel", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = position,
+			Size = UDim2.new(0.36, 0, 0, height),
+			BackgroundTransparency = 1,
+			Text = text,
+			Font = font,
+			TextSize = size,
+			TextColor3 = color,
+			TextWrapped = true,
+			Parent = screen,
+		})
+	end
+
+	centerLabel(UDim2.fromScale(0.5, 0.3), 24, spec.YourLabel, Enum.Font.GothamBold, 18, Color3.fromRGB(150, 150, 160))
+	local nameLabel = centerLabel(UDim2.fromScale(0.5, 0.39), 80, "...", Enum.Font.GothamBlack, 56, Color3.new(1, 1, 1))
+	nameLabel.TextScaled = true
+	create("UITextSizeConstraint", { MaxTextSize = 60, Parent = nameLabel })
+	local nameStroke = create("UIStroke", { Thickness = 2, Transparency = 0.5, Parent = nameLabel })
+	local nameScale = create("UIScale", { Parent = nameLabel })
+	local rarityLabel = centerLabel(UDim2.new(0.5, 0, 0.39, 55), 26, "", Enum.Font.GothamBold, 22, Color3.new(1, 1, 1))
+	local descLabel = centerLabel(UDim2.new(0.5, 0, 0.39, 92), 44, "", Enum.Font.Gotham, 17, Color3.fromRGB(190, 190, 200))
+	local spinsLabel = centerLabel(UDim2.fromScale(0.5, 0.64), 26, "", Enum.Font.GothamBold, 20, Color3.fromRGB(255, 200, 60))
+
+	local spinButton = makeButton(
+		"SPIN",
+		UDim2.fromScale(0.5, 0.72),
+		UDim2.fromOffset(220, 58),
+		Color3.fromRGB(255, 200, 60),
+		Color3.fromRGB(255, 240, 150),
+		screen
+	)
+	spinButton.TextSize = 28
+	local backButton = makeButton(
+		"BACK",
+		UDim2.new(0.5, 0, 0.72, 72),
+		UDim2.fromOffset(160, 44),
+		Color3.fromRGB(90, 90, 100),
+		Color3.fromRGB(200, 200, 210),
+		screen
+	)
+	backButton.TextSize = 18
+
+	-- Colored flash when you land something
+	local flash = create("Frame", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ZIndex = 20,
+		Parent = screen,
+	})
+
+	local function getItem(name)
+		return config and name and config[spec.GetItem](name)
+	end
+
+	local function colorOf(name)
+		local item = getItem(name)
+		local rarity = item and config.GetRarity(item.Rarity)
+		return rarity and rarity.Color or GRAY
+	end
+
+	-- One side column listing grades and their items
+	local function buildColumn(anchorX, positionX, rarities)
+		local column = create("ScrollingFrame", {
+			AnchorPoint = Vector2.new(anchorX, 0),
+			Position = UDim2.fromScale(positionX, 0.12),
+			Size = UDim2.fromScale(0.27, 0.82),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			ScrollBarThickness = 4,
+			ScrollBarImageColor3 = ACCENT,
+			CanvasSize = UDim2.new(),
+			AutomaticCanvasSize = Enum.AutomaticSize.Y,
+			Parent = screen,
+		})
+		create("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder, Parent = column })
+
+		local order = 0
+		for _, rarity in rarities do
+			order += 1
+			local header = create("TextLabel", {
+				LayoutOrder = order,
+				Size = UDim2.new(1, -8, 0, 30),
+				BackgroundTransparency = 1,
+				Text = string.upper(rarity.Name) .. "  ·  " .. formatChance(rarity.Chance),
+				Font = Enum.Font.GothamBlack,
+				TextSize = 19,
+				TextColor3 = rarity.Color,
+				TextXAlignment = Enum.TextXAlignment.Left,
+				Parent = column,
+			})
+			create("UIStroke", { Color = rarity.Color, Transparency = 0.75, Thickness = 1.5, Parent = header })
+
+			for _, item in config[spec.ItemsKey] do
+				if item.Rarity == rarity.Name then
+					order += 1
+					local row = create("Frame", {
+						LayoutOrder = order,
+						Size = UDim2.new(1, -8, 0, 28),
+						BackgroundColor3 = rarity.Color,
+						BackgroundTransparency = 1,
+						BorderSizePixel = 0,
+						Parent = column,
+					})
+					corner(row, UDim.new(0, 6))
+					create("TextLabel", {
+						Position = UDim2.fromOffset(12, 0),
+						Size = UDim2.new(0.62, -12, 1, 0),
+						BackgroundTransparency = 1,
+						Text = item.Name,
+						Font = Enum.Font.GothamBold,
+						TextSize = 16,
+						TextColor3 = Color3.new(1, 1, 1),
+						TextXAlignment = Enum.TextXAlignment.Left,
+						TextTruncate = Enum.TextTruncate.AtEnd,
+						Parent = row,
+					})
+					create("TextLabel", {
+						Position = UDim2.fromScale(0.62, 0),
+						Size = UDim2.new(0.38, -10, 1, 0),
+						BackgroundTransparency = 1,
+						Text = item[spec.RowDetail] or "",
+						Font = Enum.Font.Gotham,
+						TextSize = 13,
+						TextColor3 = Color3.fromRGB(150, 150, 160),
+						TextXAlignment = Enum.TextXAlignment.Right,
+						TextTruncate = Enum.TextTruncate.AtEnd,
+						Parent = row,
+					})
+					rows[item.Name] = row
+				end
+			end
+
+			order += 1
+			create("Frame", { LayoutOrder = order, Size = UDim2.new(1, 0, 0, 10), BackgroundTransparency = 1, Parent = column })
+		end
+	end
+
+	local function updateSpins()
+		spinsLabel.Text = data and ("Spins left: " .. tostring(data.Spins)) or ""
+	end
+
+	local function showItem(name)
+		for rowName, row in rows do
+			row.BackgroundTransparency = (rowName == name) and 0.75 or 1
+		end
+		if not name then
+			nameLabel.Text = "NONE"
+			nameLabel.TextColor3 = GRAY
+			nameStroke.Color = Color3.fromRGB(60, 60, 70)
+			rarityLabel.Text = ""
+			descLabel.Text = spec.EmptyText
+			return
+		end
+		local item = getItem(name)
+		local color = colorOf(name)
+		nameLabel.Text = string.upper(name)
+		nameLabel.TextColor3 = color
+		nameStroke.Color = color
+		rarityLabel.Text = item and string.upper(item.Rarity) or ""
+		rarityLabel.TextColor3 = color
+		descLabel.Text = item and item.Description or ""
+	end
+
+	local function reveal(name)
+		local item = getItem(name)
+		local big = item and BIG_REVEAL[item.Rarity]
+		flash.BackgroundColor3 = colorOf(name)
+		flash.BackgroundTransparency = big and 0 or 0.5
+		TweenService:Create(flash, TweenInfo.new(big and 1.2 or 0.6), { BackgroundTransparency = 1 }):Play()
+		nameScale.Scale = big and 1.8 or 1.35
+		TweenService:Create(nameScale, TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	end
+
+	local function loadData()
+		if data or not remotes then
+			return
+		end
+		local remote = remotes:FindFirstChild(spec.GetFn)
+		if not remote then
+			return
+		end
+		local ok, result = pcall(remote.InvokeServer, remote)
+		if ok and type(result) == "table" then
+			data = result
+		end
+	end
+
+	local function refresh()
+		if not resolved then
+			nameLabel.Text = "..."
+			descLabel.Text = "Loading..."
+			return
+		end
+		if not config or not remotes then
+			nameLabel.Text = "ERROR"
+			nameLabel.TextColor3 = Color3.fromRGB(255, 80, 80)
+			descLabel.Text = ("Missing %s (ReplicatedStorage) or %s (ServerScriptService)"):format(spec.ConfigName, spec.ServerName)
+			return
+		end
+		showItem(data and data[spec.Field])
+		updateSpins()
+	end
+
+	spinButton.Activated:Connect(function()
+		if spinning or not resolved or not config or not remotes then
+			return
+		end
+		local remote = remotes:FindFirstChild(spec.SpinFn)
+		if not remote then
+			return
+		end
+		spinning = true
+		spinButton.Text = "..."
+
+		local ok, result = pcall(remote.InvokeServer, remote)
+		if not ok or type(result) ~= "table" or not result.Ok then
+			spinsLabel.Text = (ok and type(result) == "table" and result.Message) or "Spin failed, try again"
+			task.wait(1.5)
+			updateSpins()
+			spinButton.Text = "SPIN"
+			spinning = false
+			return
+		end
+
+		-- Roulette: flick through random items, slowing down
+		rarityLabel.Text = ""
+		descLabel.Text = ""
+		for _, row in rows do
+			row.BackgroundTransparency = 1
+		end
+		local items = config[spec.ItemsKey]
+		local delay = 0.04
+		for _ = 1, 22 do
+			local item = items[math.random(#items)]
+			local color = colorOf(item.Name)
+			nameLabel.Text = string.upper(item.Name)
+			nameLabel.TextColor3 = color
+			nameStroke.Color = color
+			task.wait(delay)
+			delay *= 1.11
+		end
+
+		data = data or {}
+		data[spec.Field] = result[spec.Field]
+		data.Spins = result.Spins
+		showItem(result[spec.Field])
+		reveal(result[spec.Field])
+		updateSpins()
+
+		spinButton.Text = "SPIN"
+		spinning = false
+	end)
+
+	backButton.Activated:Connect(function()
+		if not spinning then
+			screen.Visible = false
+		end
+	end)
+
+	-- Find the config + server remotes in the background, then build the side lists
+	task.spawn(function()
+		local module = ReplicatedStorage:WaitForChild(spec.ConfigName, 10)
+		remotes = ReplicatedStorage:WaitForChild(spec.RemotesName, 10)
+		if module then
+			local ok, result = pcall(require, module)
+			if ok then
+				config = result
+			else
+				warn("[Menu] " .. spec.ConfigName .. " has an error: " .. tostring(result))
+			end
+		end
+		if config then
+			local half = math.ceil(#config.Rarities / 2)
+			local left, right = {}, {}
+			for i, rarity in config.Rarities do
+				table.insert(i <= half and left or right, rarity)
+			end
+			buildColumn(0, 0.03, left)
+			buildColumn(1, 0.97, right)
+		end
+		resolved = true
+		loadData()
+		if screen.Visible then
+			refresh()
+		end
+	end)
+
+	local function open()
+		screen.Visible = true
+		refresh()
+		if resolved and not data then
+			task.spawn(function()
+				loadData()
+				if screen.Visible and not spinning then
+					refresh()
+				end
+			end)
+		end
+	end
+
+	return { Screen = screen, Open = open }
+end
+
+local clanScreen = createSpinScreen({
+	Title = "CLAN SPIN",
+	YourLabel = "YOUR CLAN",
+	ConfigName = "ClanConfig",
+	ItemsKey = "Clans",
+	GetItem = "GetClan",
+	RowDetail = "Description",
+	RemotesName = "ClanRemotes",
+	GetFn = "GetClanData",
+	SpinFn = "SpinClan",
+	Field = "Clan",
+	ServerName = "ClanServer",
+	EmptyText = "Spin to get your clan!",
+})
+
+local ctScreen = createSpinScreen({
+	Title = "CURSED TECHNIQUE SPIN",
+	YourLabel = "YOUR CURSED TECHNIQUE",
+	ConfigName = "CTConfig",
+	ItemsKey = "Techniques",
+	GetItem = "GetTechnique",
+	RowDetail = "User",
+	RemotesName = "CTRemotes",
+	GetFn = "GetCTData",
+	SpinFn = "SpinCT",
+	Field = "Technique",
+	ServerName = "CTServer",
+	EmptyText = "Spin to get your cursed technique!",
+})
+
+spinClanButton.Activated:Connect(clanScreen.Open)
+spinCTButton.Activated:Connect(ctScreen.Open)
+
+---------------------------------------------------------------------
+-- MAIN MENU
+---------------------------------------------------------------------
+task.wait(0.3)
+barBack.Visible = false
+status.Visible = false
+for _, button in { playButton, spinClanButton, spinCTButton } do
+	button.Visible = true
+	button.TextTransparency = 1
+	TweenService:Create(button, TweenInfo.new(0.4), { TextTransparency = 0 }):Play()
+end
+
+playButton.Activated:Wait()
+playButton.Active = false
+spinClanButton.Active = false
+spinCTButton.Active = false
+
+-- Fade to black, remove the menu, then fade into the game
+local fader = create("Frame", {
+	Size = UDim2.fromScale(1, 1),
+	BackgroundColor3 = Color3.new(0, 0, 0),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	ZIndex = 50,
+	Parent = gui,
+})
+local fadeIn = TweenService:Create(fader, TweenInfo.new(0.4, Enum.EasingStyle.Quad), { BackgroundTransparency = 0 })
+fadeIn:Play()
+fadeIn.Completed:Wait()
+
+root:Destroy()
+clanScreen.Screen:Destroy()
+ctScreen.Screen:Destroy()
+pcall(StarterGui.SetCoreGuiEnabled, StarterGui, Enum.CoreGuiType.All, true)
+
+local fadeOut = TweenService:Create(fader, TweenInfo.new(0.6, Enum.EasingStyle.Quad), { BackgroundTransparency = 1 })
+fadeOut:Play()
+fadeOut.Completed:Wait()
+gui:Destroy()
