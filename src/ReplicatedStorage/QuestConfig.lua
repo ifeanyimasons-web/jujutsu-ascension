@@ -2,8 +2,12 @@
 -- NPCs and their quests.
 --
 -- NPC POSITIONS: make a Folder in Workspace called "NPCSpots" and put a Part in it for each NPC,
--- named exactly like the NPC (e.g. "Sorcerer Instructor"). The NPC stands on that part, facing
+-- named exactly like the NPC (e.g. "Gojo"). The NPC stands on that part, facing
 -- the way the part faces. NPCs without a part use their Position below.
+--
+-- NPC LOOKS: Color = clothes, SkinColor = skin, Hair = hair color, Blindfold = blindfold color.
+-- Want a proper model instead? Put a rig (Model with a Humanoid) named exactly like the NPC in a
+-- Folder called "NPCModels" in ReplicatedStorage and it will be used instead.
 --
 -- Quest types:
 --   KillCurse   exorcise curses. Target = "Grade4", "Grade3", "Grade2", "Grade1", "SpecialGrade",
@@ -20,10 +24,14 @@ QuestConfig.MaxActiveQuests = 3
 
 QuestConfig.NPCs = {
 	{
-		Name = "Sorcerer Instructor",
+		Name = "Gojo",
+		Title = "Sorcerer Instructor",
 		Role = "Quests",
 		Position = Vector3.new(20, 3, 30),
-		Color = Color3.fromRGB(40, 40, 55),
+		Color = Color3.fromRGB(20, 20, 28), -- black uniform
+		SkinColor = Color3.fromRGB(234, 204, 180),
+		Hair = Color3.fromRGB(245, 245, 250), -- white spiky hair
+		Blindfold = Color3.fromRGB(15, 15, 18),
 		Quests = { "FirstSteps", "Grade4Hunt", "Grade3Hunt", "ReachGrade3", "Grade2Hunt", "ReachGrade2" },
 	},
 	{

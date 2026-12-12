@@ -145,7 +145,66 @@ local npcFolder = workspace:FindFirstChild("NPCs") or Instance.new("Folder")
 npcFolder.Name = "NPCs"
 npcFolder.Parent = workspace
 
-local function spawnNPC(info)
+-- Adds an anchored part stuck to the head (hair, blindfold)
+local function headPart(model, head, size, offset, color, shape)
+	local part = Instance.new("Part")
+	part.Name = "Look"
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.Massless = true
+	part.Material = Enum.Material.SmoothPlastic
+	part.Shape = shape or Enum.PartType.Block
+	part.Color = color
+	part.Size = size
+	part.CFrame = head.CFrame * offset
+	part.Parent = model
+	return part
+end
+
+local function addLook(model, info)
+	local head = model:FindFirstChild("Head")
+	if not head then
+		return
+	end
+	if info.Hair then
+		-- Main hair, plus spikes sticking up and back
+		headPart(model, head, Vector3.new(2.1, 0.55, 1.15), CFrame.new(0, 0.4, 0.02), info.Hair)
+		local spikes = {
+			{ CFrame.new(-0.6, 0.8, 0) * CFrame.Angles(0, 0, math.rad(25)) },
+			{ CFrame.new(0, 0.9, 0.05) * CFrame.Angles(math.rad(-15), 0, 0) },
+			{ CFrame.new(0.6, 0.8, 0) * CFrame.Angles(0, 0, math.rad(-25)) },
+			{ CFrame.new(-0.3, 0.75, 0.4) * CFrame.Angles(math.rad(-35), 0, math.rad(10)) },
+			{ CFrame.new(0.3, 0.75, 0.4) * CFrame.Angles(math.rad(-35), 0, math.rad(-10)) },
+		}
+		for _, spike in spikes do
+			headPart(model, head, Vector3.new(0.5, 0.7, 0.5), spike[1], info.Hair)
+		end
+	end
+	if info.Blindfold then
+		headPart(model, head, Vector3.new(2.06, 0.32, 1.08), CFrame.new(0, 0.12, 0), info.Blindfold)
+		local face = head:FindFirstChildOfClass("Decal")
+		if face then
+			face:Destroy() -- the blindfold covers the eyes
+		end
+	end
+end
+
+local function makeNPCModel(info)
+	-- A custom model from ReplicatedStorage.NPCModels wins
+	local custom = ReplicatedStorage:FindFirstChild("NPCModels")
+	local template = custom and custom:FindFirstChild(info.Name)
+	if template and template:FindFirstChildOfClass("Humanoid") then
+		local model = template:Clone()
+		for _, part in model:GetDescendants() do
+			if part:IsA("BasePart") then
+				part.Anchored = true
+			end
+		end
+		return model
+	end
+
 	local ok, model = pcall(
 		Players.CreateHumanoidModelFromDescription,
 		Players,
@@ -154,17 +213,34 @@ local function spawnNPC(info)
 	)
 	if not ok then
 		warn("[NPC] Couldn't create " .. info.Name .. ": " .. tostring(model))
-		return
+		return nil
 	end
-	model.Name = info.Name
+	local bodyColors = model:FindFirstChildOfClass("BodyColors")
+	if bodyColors then
+		bodyColors:Destroy() -- so our colors stick
+	end
 	for _, part in model:GetDescendants() do
 		if part:IsA("BasePart") then
 			part.Anchored = true
-			if info.Color and part.Name ~= "Head" then
+			if part.Name == "Head" then
+				if info.SkinColor then
+					part.Color = info.SkinColor
+				end
+			elseif info.Color then
 				part.Color = info.Color
 			end
 		end
 	end
+	addLook(model, info)
+	return model
+end
+
+local function spawnNPC(info)
+	local model = makeNPCModel(info)
+	if not model then
+		return
+	end
+	model.Name = info.Name
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
 	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 	humanoid.MaxHealth = 1e6
@@ -206,7 +282,8 @@ local function spawnNPC(info)
 	roleLabel.TextScaled = true
 	roleLabel.TextColor3 = info.Role == "Shop" and Color3.fromRGB(120, 230, 140) or Color3.fromRGB(255, 215, 90)
 	roleLabel.TextStrokeTransparency = 0.3
-	roleLabel.Text = info.Role == "Shop" and "[ SHOP ]" or "[ ! QUESTS ]"
+	roleLabel.Text = info.Title and ("[ " .. string.upper(info.Title) .. " ]")
+		or (info.Role == "Shop" and "[ SHOP ]" or "[ ! QUESTS ]")
 	roleLabel.Parent = billboard
 
 	-- The client opens the right menu when this prompt is used
