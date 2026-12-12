@@ -50,15 +50,6 @@ local function loadAnimation(humanoid, id)
 	return ok and track or nil
 end
 
-local groundParams = RaycastParams.new()
-groundParams.FilterType = Enum.RaycastFilterType.Exclude
-
-local function groundAt(position)
-	groundParams.FilterDescendantsInstances = { folder }
-	local result = workspace:Raycast(position + Vector3.new(0, 60, 0), Vector3.new(0, -300, 0), groundParams)
-	return result and result.Position or position
-end
-
 local function makeBillboard(model, info)
 	local head = model:FindFirstChild("Head")
 	local gui = Instance.new("BillboardGui")
@@ -161,8 +152,7 @@ spawnCurse = function(curseName, home)
 	model:SetAttribute("IsCurse", true)
 	model:SetAttribute("Level", info.Level)
 
-	local ground = groundAt(home)
-	model:PivotTo(CFrame.new(ground + Vector3.new(0, 3 * (info.Scale or 1), 0)))
+	local ground = Core.PlaceOnGround(model, home)
 	model.Parent = folder
 	pcall(root.SetNetworkOwner, root, nil)
 
@@ -339,7 +329,7 @@ local function step(enemy)
 		end
 	end
 
-	local fromHome = (root.Position - enemy.Home).Magnitude
+	local fromHome = ((root.Position - enemy.Home) * Vector3.new(1, 0, 1)).Magnitude -- flat distance
 	if fromHome > info.AggroRange * LEASH_MULTIPLIER then
 		-- Too far from home: give up, walk back and heal
 		enemy.Target = nil

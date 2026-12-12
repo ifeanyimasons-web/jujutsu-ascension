@@ -563,7 +563,7 @@ local function spawnDummy(position)
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
 	humanoid.MaxHealth = Config.DummyHealth
 	humanoid.Health = Config.DummyHealth
-	model:PivotTo(CFrame.lookAt(position, position + Vector3.new(0, 0, 1)))
+	Core.PlaceOnGround(model, position, CFrame.lookAt(Vector3.zero, Vector3.new(0, 0, 1)))
 	model.Parent = dummyFolder
 
 	local root = model:FindFirstChild("HumanoidRootPart")

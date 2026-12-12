@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 
 local PlayerData = require(ServerScriptService:WaitForChild("PlayerData"))
+local Core = require(ServerScriptService:WaitForChild("CombatCore"))
 local Remotes = require(ServerScriptService:WaitForChild("Remotes"))
 local QuestConfig = require(ReplicatedStorage:WaitForChild("QuestConfig"))
 
@@ -173,15 +174,13 @@ local function spawnNPC(info)
 	-- Position: a part in Workspace.NPCSpots with the NPC's name, else the config position
 	local spots = workspace:FindFirstChild("NPCSpots")
 	local spot = spots and spots:FindFirstChild(info.Name)
-	local cframe
 	if spot and spot:IsA("BasePart") then
 		spot.Transparency = 1
 		spot.CanCollide = false
-		cframe = spot.CFrame * CFrame.new(0, spot.Size.Y / 2 + 3, 0)
+		Core.PlaceOnGround(model, spot.Position, spot.CFrame.Rotation)
 	else
-		cframe = CFrame.new(info.Position or Vector3.new(0, 3, 0))
+		Core.PlaceOnGround(model, info.Position or Vector3.new(0, 3, 0))
 	end
-	model:PivotTo(cframe)
 
 	local head = model:FindFirstChild("Head")
 	local billboard = Instance.new("BillboardGui")

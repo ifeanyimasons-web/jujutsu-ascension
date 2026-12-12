@@ -514,4 +514,47 @@ function Core.DealDamage(source, targetHumanoid, baseDamage, opts)
 	return damage
 end
 
+---------------------------------------------------------------------
+-- PLACING MODELS ON THE GROUND (curses, NPCs, dummies)
+---------------------------------------------------------------------
+local groundParams = RaycastParams.new()
+groundParams.FilterType = Enum.RaycastFilterType.Exclude
+groundParams.RespectCanCollide = true -- see-through spawn markers don't count as ground
+
+-- Returns the ground position under `position`, or nil if there's nothing below
+function Core.FindGround(position, ignore)
+	local list = {}
+	for _, name in { "Curses", "NPCs", "TrainingDummies", "AbilityEffects" } do
+		local folder = workspace:FindFirstChild(name)
+		if folder then
+			table.insert(list, folder)
+		end
+	end
+	for _, player in Players:GetPlayers() do
+		if player.Character then
+			table.insert(list, player.Character)
+		end
+	end
+	if ignore then
+		table.insert(list, ignore)
+	end
+	groundParams.FilterDescendantsInstances = list
+	local result = workspace:Raycast(position + Vector3.new(0, 100, 0), Vector3.new(0, -1000, 0), groundParams)
+	return result and result.Position or nil
+end
+
+-- Moves a model so its feet stand on the ground under `position`. Returns the ground position.
+function Core.PlaceOnGround(model, position, rotation)
+	rotation = rotation or CFrame.identity
+	model:PivotTo(CFrame.new(position) * rotation)
+	local ground = Core.FindGround(position, model)
+	if not ground then
+		return position
+	end
+	local boxCFrame, size = model:GetBoundingBox()
+	local feetToPivot = model:GetPivot().Position.Y - (boxCFrame.Position.Y - size.Y / 2)
+	model:PivotTo(CFrame.new(ground.X, ground.Y + feetToPivot + 0.05, ground.Z) * rotation)
+	return ground
+end
+
 return Core
