@@ -191,12 +191,55 @@ local function addLook(model, info)
 	end
 end
 
+-- Same name check that ignores upper/lower case and spaces ("NPC Models" = "NPCModels")
+local function simple(name)
+	return string.lower((name:gsub("%s", "")))
+end
+
+local function findChildLoose(parent, name)
+	local wanted = simple(name)
+	for _, child in parent:GetChildren() do
+		if simple(child.Name) == wanted then
+			return child
+		end
+	end
+	return nil
+end
+
+local function isRig(model)
+	return model and model:IsA("Model") and model:FindFirstChildWhichIsA("Humanoid", true) ~= nil
+end
+
+-- Looks for your model: an "NPCModels" folder in ReplicatedStorage, ServerStorage or Workspace,
+-- or a rig with the NPC's name left straight in Workspace
+local function findCustomModel(npcName)
+	for _, container in { ReplicatedStorage, game:GetService("ServerStorage"), workspace } do
+		local folder = findChildLoose(container, "NPCModels")
+		if folder then
+			local model = findChildLoose(folder, npcName)
+			if isRig(model) then
+				return model
+			elseif model then
+				warn("[NPC] NPCModels." .. model.Name .. " needs a Humanoid inside it (use Rig Builder)")
+			end
+		end
+	end
+	local loose = findChildLoose(workspace, npcName)
+	if isRig(loose) and not loose:GetAttribute("IsNPC") and not Players:GetPlayerFromCharacter(loose) then
+		return loose
+	end
+	return nil
+end
+
 local function makeNPCModel(info)
-	-- A custom model from ReplicatedStorage.NPCModels wins
-	local custom = ReplicatedStorage:FindFirstChild("NPCModels")
-	local template = custom and custom:FindFirstChild(info.Name)
-	if template and template:FindFirstChildOfClass("Humanoid") then
+	-- A custom model you made wins
+	local template = findCustomModel(info.Name)
+	if template then
+		template.Archivable = true
 		local model = template:Clone()
+		if template:IsDescendantOf(workspace) then
+			template:Destroy() -- it was left in Workspace: use it and remove the loose copy
+		end
 		for _, part in model:GetDescendants() do
 			if part:IsA("BasePart") then
 				part.Anchored = true
