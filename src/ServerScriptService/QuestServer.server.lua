@@ -238,7 +238,18 @@ local function findCustomModel(npcName)
 			elseif isOutfit(model) then
 				return model, "Outfit"
 			elseif model then
-				warn("[NPC] NPCModels." .. model.Name .. " has no body (Humanoid) and no accessories in it")
+				local inside = {}
+				for _, child in model:GetChildren() do
+					table.insert(inside, child.Name .. " (" .. child.ClassName .. ")")
+				end
+				warn(
+					"[NPC] Found NPCModels."
+						.. model.Name
+						.. " but can't use it. It has no Humanoid and no Accessories. Inside it: "
+						.. table.concat(inside, ", ")
+				)
+			else
+				warn("[NPC] NPCModels has nothing named '" .. npcName .. "'")
 			end
 		end
 	end
@@ -359,6 +370,8 @@ end
 
 local function spawnNPC(info)
 	local model = makeNPCModel(info)
+	local _, kind = findCustomModel(info.Name)
+	print(("[NPC] %s is using %s"):format(info.Name, kind == "Rig" and "your rig" or kind == "Outfit" and "your outfit" or "the built-in look"))
 	if not model then
 		return
 	end
