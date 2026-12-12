@@ -267,12 +267,20 @@ local function wearParts(rig, outfit)
 		clone.Parent = rig
 	end
 
-	-- Body pieces straight onto their body parts
+	-- Body pieces onto their body parts. Each keeps the rotation it has in your model compared to
+	-- the Torso piece, so you can fix a piece that's turned the wrong way by rotating it in Studio.
+	local refPiece = byBodyPart.Torso or byBodyPart.Head
+	local refBody = rig:FindFirstChild(byBodyPart.Torso and "Torso" or "Head")
 	local matched = {}
 	for bodyName, piece in byBodyPart do
 		local bodyPart = rig:FindFirstChild(bodyName)
 		if bodyPart then
-			place(piece, bodyPart.CFrame)
+			local rotation = bodyPart.CFrame.Rotation
+			if refPiece and refBody then
+				local relative = refPiece.CFrame.Rotation:Inverse() * piece.CFrame.Rotation
+				rotation = refBody.CFrame.Rotation * relative
+			end
+			place(piece, CFrame.new(bodyPart.Position) * rotation)
 			bodyPart.Transparency = 1
 			matched[piece] = true
 			if bodyName == "Head" then
