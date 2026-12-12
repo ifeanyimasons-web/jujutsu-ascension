@@ -218,11 +218,88 @@ local function isOutfit(model)
 		return false
 	end
 	for _, child in model:GetChildren() do
-		if OUTFIT_CLASSES[child.ClassName] then
+		if OUTFIT_CLASSES[child.ClassName] or child:IsA("BasePart") then
 			return true
 		end
 	end
 	return false
+end
+
+-- "LeftArm1" -> "leftarm", "Left Arm" -> "leftarm"
+local function bodyKey(name)
+	return string.lower((name:gsub("[%s%d_]", "")))
+end
+
+local BODY_PARTS = { "Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg" }
+
+-- Mesh pieces (MeshParts / Parts) named after body parts, like Head1, LeftArm1, Torso1.
+-- Each one goes onto its body part and hides the plain part under it.
+-- Anything else (hair, face...) keeps its position relative to the Head piece (or Torso piece).
+local function wearParts(rig, outfit)
+	local pieces = {}
+	local byBodyPart = {}
+	for _, child in outfit:GetChildren() do
+		if child:IsA("BasePart") then
+			table.insert(pieces, child)
+			for _, bodyName in BODY_PARTS do
+				if bodyKey(child.Name) == bodyKey(bodyName) then
+					byBodyPart[bodyName] = child
+				end
+			end
+		end
+	end
+	if #pieces == 0 then
+		return
+	end
+
+	local function place(piece, cframe)
+		local clone = piece:Clone()
+		clone.Anchored = true
+		clone.CanCollide = false
+		clone.CanQuery = false
+		clone.CanTouch = false
+		for _, joint in clone:GetChildren() do
+			if joint:IsA("JointInstance") or joint:IsA("WeldConstraint") then
+				joint:Destroy()
+			end
+		end
+		clone.CFrame = cframe
+		clone.Parent = rig
+	end
+
+	-- Body pieces straight onto their body parts
+	local matched = {}
+	for bodyName, piece in byBodyPart do
+		local bodyPart = rig:FindFirstChild(bodyName)
+		if bodyPart then
+			place(piece, bodyPart.CFrame)
+			bodyPart.Transparency = 1
+			matched[piece] = true
+			if bodyName == "Head" then
+				local face = bodyPart:FindFirstChildOfClass("Decal")
+				if face then
+					face:Destroy()
+				end
+			end
+		end
+	end
+
+	-- Everything else follows the head piece (hair, face, hats), or the torso piece
+	local anchorPiece = byBodyPart.Head or byBodyPart.Torso
+	local anchorBody = rig:FindFirstChild(byBodyPart.Head and "Head" or "Torso")
+	for _, piece in pieces do
+		if not matched[piece] then
+			if anchorPiece and anchorBody then
+				place(piece, anchorBody.CFrame * anchorPiece.CFrame:ToObjectSpace(piece.CFrame))
+			else
+				-- No head/torso piece to measure from: sit it on the head
+				local head = rig:FindFirstChild("Head")
+				if head then
+					place(piece, head.CFrame)
+				end
+			end
+		end
+	end
 end
 
 -- Looks for your model: an "NPCModels" folder in ReplicatedStorage, ServerStorage or Workspace,
@@ -275,6 +352,7 @@ end
 
 -- Puts every accessory / shirt / pants from `outfit` onto `rig`
 local function wearOutfit(rig, outfit)
+	wearParts(rig, outfit)
 	local head = rig:FindFirstChild("Head")
 	for _, item in outfit:GetChildren() do
 		if item:IsA("Accoutrement") then
