@@ -69,14 +69,42 @@ CombatConfig.DashCooldown = 1.5
 
 ---------------------------------------------------------------------
 -- CLAN AND CURSED TECHNIQUE BONUSES
--- Numbers are multipliers: 1.2 = +20%. Clans not listed have no combat bonus yet.
+-- Multipliers: 1.2 = +20%, 0.85 = -15%.
+--   M1Damage, AbilityDamage, MaxHealth, WalkSpeed, MaxCE, CERegen
+--   CECost (lower = cheaper moves), DamageTaken (lower = tankier), LowHPDamage (below 30% health)
+--   YenGain, XPGain
+--   Tag_Gun / Tag_Ranged / Tag_Summon: extra damage for moves with that tag
+-- Chances (0.08 = 8%):
+--   BlackFlashChance: an M1 becomes a Black Flash (2.5x damage)
+--   JackpotChance: hitting someone heals you 12% of your max health
+--   Lifesteal: heal this fraction of the damage you deal
 ---------------------------------------------------------------------
 CombatConfig.ClanBonuses = {
+	-- Grade 4 - 2
 	Maki = { M1Damage = 1.15 },
+	Mai = { Tag_Gun = 1.15 },
 	Panda = { MaxHealth = 1.2 },
+	-- Grade 1
+	Megumi = { Tag_Summon = 1.2 },
+	Nobara = { Tag_Ranged = 1.15 },
 	Todo = { M1Damage = 1.2 },
-	Nanami = { LowHPDamage = 1.25 }, -- below 30% health
+	["Mei Mei"] = { YenGain = 1.25 },
+	Nanami = { LowHPDamage = 1.25 },
 	Inumaki = { CERegen = 1.2 },
+	-- Special Grade
+	Geto = { Tag_Summon = 1.25, MaxCE = 1.1 },
+	Yuki = { AbilityDamage = 1.15 },
+	Hakari = { JackpotChance = 0.08 },
+	Yuta = { MaxCE = 1.5, CERegen = 1.2 },
+	-- Disaster Grade
+	Hanami = { DamageTaken = 0.85 },
+	Dagon = { Tag_Summon = 1.15, Tag_Ranged = 1.1 },
+	Jogo = { AbilityDamage = 1.15 },
+	Mahito = { Lifesteal = 0.1 },
+	-- Calamity Grade
+	Gojo = { CECost = 0.75, CERegen = 1.3 },
+	Sukuna = { AbilityDamage = 1.2, M1Damage = 1.1 },
+	Itadori = { M1Damage = 1.15, BlackFlashChance = 0.08 },
 }
 
 CombatConfig.TechniqueBonuses = {

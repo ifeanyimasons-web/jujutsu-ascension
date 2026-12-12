@@ -1,5 +1,6 @@
--- CombatClient (LocalScript) — put in StarterPlayer > StarterPlayerScripts
--- Controls, animations, HUD, hit effects and damage numbers.
+-- CombatClient (LocalScript, StarterPlayer > StarterPlayerScripts)
+-- Controls, animations, HUD (health, CE, level, XP, Yen, ability bar), notifications,
+-- hit effects and damage numbers.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -12,7 +13,6 @@ local Debris = game:GetService("Debris")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
--- Your block animation. Used if CombatConfig's Block slot is empty.
 local DEFAULT_BLOCK_ANIMATION = "rbxassetid://90170401709296"
 
 ---------------------------------------------------------------------
@@ -25,13 +25,11 @@ errorGui.DisplayOrder = 200
 errorGui.Parent = playerGui
 
 local errorList = Instance.new("Frame")
-errorList.Position = UDim2.fromOffset(16, 60)
+errorList.Position = UDim2.fromOffset(16, 130)
 errorList.Size = UDim2.new(0.5, 0, 0.5, 0)
 errorList.BackgroundTransparency = 1
 errorList.Parent = errorGui
-local errorLayout = Instance.new("UIListLayout")
-errorLayout.Padding = UDim.new(0, 4)
-errorLayout.Parent = errorList
+Instance.new("UIListLayout", errorList).Padding = UDim.new(0, 4)
 
 local function showError(message)
 	warn("[Combat] " .. message)
@@ -47,162 +45,35 @@ local function showError(message)
 	label.TextXAlignment = Enum.TextXAlignment.Left
 	label.Text = "  COMBAT ERROR: " .. message
 	label.Parent = errorList
+	Debris:AddItem(label, 30)
 end
 
----------------------------------------------------------------------
--- CONFIG + SERVER CONNECTION
----------------------------------------------------------------------
--- Built-in copy of CombatConfig, used if the real one is missing or broken
-local function defaultConfig()
-	local CombatConfig = {}
-
-	---------------------------------------------------------------------
-	-- ANIMATIONS: paste your animation IDs here, e.g. "rbxassetid://1234567890"
-	-- Leave a slot as "" and that move just plays no animation (nothing breaks).
-	---------------------------------------------------------------------
-	CombatConfig.Animations = {
-		M1_1 = "", -- first punch
-		M1_2 = "", -- second punch
-		M1_3 = "", -- third punch
-		M1_4 = "", -- final hit (knockback)
-		Block = "rbxassetid://90170401709296", -- plays once, then holds its last frame while block is held
-		Dash = "",
-		Hit = "", -- plays when you get hit
-	}
-
-	---------------------------------------------------------------------
-	-- KEYBINDS (M1 is always left click)
-	---------------------------------------------------------------------
-	CombatConfig.Keys = {
-		Block = Enum.KeyCode.F,
-		Dash = Enum.KeyCode.Q,
-	}
-
-	---------------------------------------------------------------------
-	-- BASE STATS
-	---------------------------------------------------------------------
-	CombatConfig.BaseHealth = 100
-	CombatConfig.WalkSpeed = 16
-	CombatConfig.JumpHeight = 7.2
-	CombatConfig.MaxCE = 100 -- cursed energy
-	CombatConfig.CERegen = 5 -- cursed energy per second
-
-	---------------------------------------------------------------------
-	-- M1 COMBO
-	---------------------------------------------------------------------
-	CombatConfig.ComboLength = 4
-	CombatConfig.M1Damage = 5 -- hits 1-3
-	CombatConfig.FinalHitDamage = 9 -- hit 4
-	CombatConfig.M1Cooldown = 0.35 -- time between punches
-	CombatConfig.FinalHitCooldown = 1.1 -- pause after the 4th hit before you can start again
-	CombatConfig.ComboResetTime = 1.0 -- stop punching this long and the combo starts over
-	CombatConfig.HitDelay = 0.12 -- wind-up before the punch lands
-	CombatConfig.HitboxSize = Vector3.new(5, 5, 5)
-	CombatConfig.HitboxOffset = 3.5 -- studs in front of you
-
-	CombatConfig.HitStun = 0.5 -- stun from hits 1-3
-	CombatConfig.FinalHitStun = 1.0 -- stun from hit 4
-	CombatConfig.StunWalkSpeed = 4
-	CombatConfig.KnockbackSpeed = 55
-	CombatConfig.KnockbackUp = 18
-
-	---------------------------------------------------------------------
-	-- BLOCK
-	---------------------------------------------------------------------
-	CombatConfig.BlockReduction = 0.75 -- blocks 75% of damage (only from the front)
-	CombatConfig.BlockWalkSpeed = 7
-	CombatConfig.GuardBreakStun = 1.4 -- the 4th hit breaks block and stuns this long
-
-	---------------------------------------------------------------------
-	-- DASH
-	---------------------------------------------------------------------
-	CombatConfig.DashSpeed = 70
-	CombatConfig.DashDuration = 0.22
-	CombatConfig.DashCooldown = 1.5
-
-	---------------------------------------------------------------------
-	-- CLAN AND CURSED TECHNIQUE BONUSES
-	-- Numbers are multipliers: 1.2 = +20%. Clans not listed have no combat bonus yet.
-	---------------------------------------------------------------------
-	CombatConfig.ClanBonuses = {
-		Maki = { M1Damage = 1.15 },
-		Panda = { MaxHealth = 1.2 },
-		Todo = { M1Damage = 1.2 },
-		Nanami = { LowHPDamage = 1.25 }, -- below 30% health
-		Inumaki = { CERegen = 1.2 },
-	}
-
-	CombatConfig.TechniqueBonuses = {
-		["Heavenly Restriction"] = { M1Damage = 1.25, WalkSpeed = 1.15, NoCE = true },
-	}
-
-	---------------------------------------------------------------------
-	-- TRAINING DUMMIES (spawned automatically so you can test combat)
-	---------------------------------------------------------------------
-	CombatConfig.SpawnTrainingDummies = true
-	CombatConfig.DummyHealth = 200
-	CombatConfig.DummyPositions = {
-		Vector3.new(0, 5, -20),
-		Vector3.new(12, 5, -20),
-		Vector3.new(-12, 5, -20),
-	}
-	return CombatConfig
-end
-
--- Load CombatConfig, falling back to the built-in settings if it's missing or broken
-local configProblem = nil
-local function loadConfig()
-	local Defaults = defaultConfig()
-	local found = {}
-	for _, child in ReplicatedStorage:GetChildren() do
-		if child.Name == "CombatConfig" then
-			table.insert(found, child)
-		end
-	end
-	if #found == 0 then
-		local waited = ReplicatedStorage:WaitForChild("CombatConfig", 10)
-		if waited then
-			found = { waited }
-		end
-	end
-	if #found == 0 then
-		configProblem = "No ModuleScript named 'CombatConfig' in ReplicatedStorage. Using built-in settings."
-		return Defaults
-	end
-	if #found > 1 then
-		configProblem = ("There are %d things named 'CombatConfig' in ReplicatedStorage. Delete all but one. "
-			.. "Using built-in settings until then."):format(#found)
-		return Defaults
-	end
-	local module = found[1]
-	if not module:IsA("ModuleScript") then
-		configProblem = "'CombatConfig' in ReplicatedStorage is a " .. module.ClassName .. ", it must be a ModuleScript. Using built-in settings."
-		return Defaults
+local function requireModule(name)
+	local module = ReplicatedStorage:WaitForChild(name, 15)
+	if not module then
+		showError("'" .. name .. "' is missing from ReplicatedStorage. Is Rojo connected?")
+		return nil
 	end
 	local ok, result = pcall(require, module)
-	if not ok or type(result) ~= "table" then
-		configProblem = "CombatConfig has a mistake in it, so built-in settings are being used (combat still works). "
-			.. "To find the mistake: open CombatConfig and look for red underlines."
-		return Defaults
-	end
-	-- Fill in anything missing from the real config with the built-in values
-	for key, value in Defaults do
-		if result[key] == nil then
-			result[key] = value
-		end
+	if not ok then
+		showError("'" .. name .. "' has a mistake in it: " .. tostring(result))
+		return nil
 	end
 	return result
 end
 
-local Config = loadConfig()
-if configProblem then
-	showError(configProblem)
+local Config = requireModule("CombatConfig")
+local AbilityConfig = requireModule("AbilityConfig")
+local Progression = requireModule("ProgressionConfig")
+if not Config or not AbilityConfig or not Progression then
+	return
 end
 
-local remote = ReplicatedStorage:WaitForChild("CombatRemote", 10)
+local remote = ReplicatedStorage:WaitForChild("CombatRemote", 15)
 if not remote then
-	showError("The combat Script in ServerScriptService isn't running. Check it's a Script (not LocalScript) and that it's in ServerScriptService. Punches won't do damage.")
+	showError("CombatServer isn't running (no CombatRemote). Check the Output window for a red error.")
 end
+local gameRemotes = ReplicatedStorage:WaitForChild("GameRemotes", 15)
 
 local function fireServer(...)
 	if remote then
@@ -212,15 +83,17 @@ end
 
 local character, humanoid, root
 local tracks = {}
+local abilityTracks = {}
 local connections = {}
 
--- Client-side copy of combo timing (the server checks it again for real)
 local combo, lastM1, nextM1 = 0, 0, 0
 local nextDash = 0
 local m1Held = false
+local cooldownEnds = {} -- [slot] = os.clock() time
 
+-- The menu (LoadingScreen) sets this attribute
 local function inMenu()
-	return playerGui:FindFirstChild("LoadingScreen") ~= nil
+	return player:GetAttribute("MenuOpen") == true
 end
 
 local function isStunned()
@@ -229,6 +102,19 @@ end
 
 local function canAct()
 	return character ~= nil and humanoid ~= nil and humanoid.Health > 0 and not inMenu() and not isStunned()
+end
+
+local function ultimateUnlocked()
+	if Progression.UnlockEverythingInStudio and RunService:IsStudio() then
+		return true
+	end
+	return (player:GetAttribute("Level") or 1) >= Progression.UltimateUnlockLevel
+end
+
+local function formatNumber(n)
+	local text = tostring(math.floor(n))
+	local formatted = text:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+	return (formatted:gsub("^,", ""))
 end
 
 ---------------------------------------------------------------------
@@ -245,19 +131,25 @@ local function create(className, props)
 	return inst
 end
 
+local function corner(parent, radius)
+	return create("UICorner", { CornerRadius = UDim.new(0, radius or 6), Parent = parent })
+end
+
 ---------------------------------------------------------------------
 -- HUD
 ---------------------------------------------------------------------
 local hud = create("ScreenGui", {
 	Name = "CombatHUD",
 	ResetOnSpawn = false,
+	IgnoreGuiInset = false,
 	Enabled = false,
 	Parent = playerGui,
 })
 
+-- Bottom: info + health + CE
 local panel = create("Frame", {
 	AnchorPoint = Vector2.new(0.5, 1),
-	Position = UDim2.new(0.5, 0, 1, -20),
+	Position = UDim2.new(0.5, 0, 1, -16),
 	Size = UDim2.fromOffset(420, 74),
 	BackgroundTransparency = 1,
 	Parent = hud,
@@ -274,16 +166,16 @@ local infoLabel = create("TextLabel", {
 	Parent = panel,
 })
 
-local function makeBar(y, height, color)
+local function makeBar(parent, y, height, color)
 	local back = create("Frame", {
 		Position = UDim2.fromOffset(0, y),
 		Size = UDim2.new(1, 0, 0, height),
 		BackgroundColor3 = Color3.fromRGB(20, 16, 30),
 		BackgroundTransparency = 0.2,
 		BorderSizePixel = 0,
-		Parent = panel,
+		Parent = parent,
 	})
-	create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = back })
+	corner(back)
 	create("UIStroke", { Color = Color3.fromRGB(60, 50, 80), Thickness = 1, Parent = back })
 	local fill = create("Frame", {
 		Size = UDim2.fromScale(1, 1),
@@ -291,7 +183,7 @@ local function makeBar(y, height, color)
 		BorderSizePixel = 0,
 		Parent = back,
 	})
-	create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = fill })
+	corner(fill)
 	local text = create("TextLabel", {
 		Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 1,
@@ -305,31 +197,235 @@ local function makeBar(y, height, color)
 	return back, fill, text
 end
 
-local _, healthFill, healthText = makeBar(26, 24, Color3.fromRGB(220, 50, 70))
-local ceBack, ceFill, ceText = makeBar(56, 16, Color3.fromRGB(140, 60, 255))
+local _, healthFill, healthText = makeBar(panel, 26, 24, Color3.fromRGB(220, 50, 70))
+local ceBack, ceFill, ceText = makeBar(panel, 56, 16, Color3.fromRGB(140, 60, 255))
+
+-- Ability bar (above health)
+local abilityBar = create("Frame", {
+	AnchorPoint = Vector2.new(0.5, 1),
+	Position = UDim2.new(0.5, 0, 1, -100),
+	Size = UDim2.fromOffset(4 * 96 + 3 * 8, 70),
+	BackgroundTransparency = 1,
+	Parent = hud,
+})
+create("UIListLayout", {
+	FillDirection = Enum.FillDirection.Horizontal,
+	HorizontalAlignment = Enum.HorizontalAlignment.Center,
+	Padding = UDim.new(0, 8),
+	Parent = abilityBar,
+})
+
+local slots = {}
+for i = 1, 4 do
+	local frame = create("Frame", {
+		Size = UDim2.fromOffset(96, 70),
+		BackgroundColor3 = Color3.fromRGB(18, 14, 28),
+		BackgroundTransparency = 0.15,
+		LayoutOrder = i,
+		Parent = abilityBar,
+	})
+	corner(frame, 8)
+	local stroke = create("UIStroke", { Color = Color3.fromRGB(70, 55, 100), Thickness = 1.5, Parent = frame })
+	create("TextLabel", {
+		Position = UDim2.fromOffset(6, 3),
+		Size = UDim2.fromOffset(20, 18),
+		BackgroundTransparency = 1,
+		Font = Enum.Font.GothamBlack,
+		TextSize = 16,
+		TextColor3 = Color3.fromRGB(255, 215, 90),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Text = AbilityConfig.KeyNames[i],
+		ZIndex = 3,
+		Parent = frame,
+	})
+	local cost = create("TextLabel", {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -6, 0, 4),
+		Size = UDim2.fromOffset(50, 16),
+		BackgroundTransparency = 1,
+		Font = Enum.Font.GothamBold,
+		TextSize = 12,
+		TextColor3 = Color3.fromRGB(170, 120, 255),
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Text = "",
+		ZIndex = 3,
+		Parent = frame,
+	})
+	local name = create("TextLabel", {
+		Position = UDim2.fromOffset(4, 22),
+		Size = UDim2.new(1, -8, 1, -26),
+		BackgroundTransparency = 1,
+		Font = Enum.Font.GothamBold,
+		TextSize = 13,
+		TextWrapped = true,
+		TextColor3 = Color3.new(1, 1, 1),
+		Text = "",
+		ZIndex = 3,
+		Parent = frame,
+	})
+	local shade = create("Frame", {
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.fromScale(1, 0),
+		BackgroundColor3 = Color3.new(0, 0, 0),
+		BackgroundTransparency = 0.35,
+		BorderSizePixel = 0,
+		ZIndex = 4,
+		Parent = frame,
+	})
+	corner(shade, 8)
+	local timer = create("TextLabel", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Font = Enum.Font.GothamBlack,
+		TextSize = 22,
+		TextColor3 = Color3.new(1, 1, 1),
+		TextStrokeTransparency = 0.4,
+		Text = "",
+		ZIndex = 5,
+		Parent = frame,
+	})
+	slots[i] = { Frame = frame, Stroke = stroke, Cost = cost, Name = name, Shade = shade, Timer = timer }
+end
+
+-- Top-left: level, grade, XP, Yen, menu button
+local statsPanel = create("Frame", {
+	Position = UDim2.fromOffset(16, 16),
+	Size = UDim2.fromOffset(250, 100),
+	BackgroundColor3 = Color3.fromRGB(14, 10, 22),
+	BackgroundTransparency = 0.25,
+	Parent = hud,
+})
+corner(statsPanel, 8)
+create("UIStroke", { Color = Color3.fromRGB(70, 55, 100), Thickness = 1, Parent = statsPanel })
+
+local levelLabel = create("TextLabel", {
+	Position = UDim2.fromOffset(12, 8),
+	Size = UDim2.new(1, -24, 0, 22),
+	BackgroundTransparency = 1,
+	Font = Enum.Font.GothamBlack,
+	TextSize = 20,
+	TextColor3 = Color3.new(1, 1, 1),
+	TextXAlignment = Enum.TextXAlignment.Left,
+	Text = "LEVEL 1",
+	Parent = statsPanel,
+})
+local gradeLabel = create("TextLabel", {
+	Position = UDim2.fromOffset(12, 8),
+	Size = UDim2.new(1, -24, 0, 22),
+	BackgroundTransparency = 1,
+	Font = Enum.Font.GothamBold,
+	TextSize = 14,
+	TextXAlignment = Enum.TextXAlignment.Right,
+	Text = "",
+	Parent = statsPanel,
+})
+local xpHolder = create("Frame", {
+	Position = UDim2.fromOffset(12, 36),
+	Size = UDim2.new(1, -24, 0, 16),
+	BackgroundTransparency = 1,
+	Parent = statsPanel,
+})
+local _, xpFill, xpText = makeBar(xpHolder, 0, 16, Color3.fromRGB(255, 200, 60))
+local yenLabel = create("TextLabel", {
+	Position = UDim2.fromOffset(12, 60),
+	Size = UDim2.new(1, -110, 0, 30),
+	BackgroundTransparency = 1,
+	Font = Enum.Font.GothamBlack,
+	TextSize = 20,
+	TextColor3 = Color3.fromRGB(120, 230, 140),
+	TextXAlignment = Enum.TextXAlignment.Left,
+	Text = "¥0",
+	Parent = statsPanel,
+})
+local menuButton = create("TextButton", {
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -12, 0, 60),
+	Size = UDim2.fromOffset(84, 30),
+	BackgroundColor3 = Color3.fromRGB(110, 50, 200),
+	Font = Enum.Font.GothamBlack,
+	TextSize = 15,
+	TextColor3 = Color3.new(1, 1, 1),
+	Text = "MENU",
+	AutoButtonColor = true,
+	Parent = statsPanel,
+})
+corner(menuButton, 6)
+menuButton.Activated:Connect(function()
+	player:SetAttribute("MenuOpen", true)
+end)
 
 create("TextLabel", {
 	AnchorPoint = Vector2.new(1, 1),
 	Position = UDim2.new(1, -16, 1, -16),
-	Size = UDim2.fromOffset(300, 20),
+	Size = UDim2.fromOffset(360, 20),
 	BackgroundTransparency = 1,
 	Font = Enum.Font.GothamMedium,
 	TextSize = 14,
 	TextColor3 = Color3.fromRGB(180, 170, 200),
 	TextStrokeTransparency = 0.6,
 	TextXAlignment = Enum.TextXAlignment.Right,
-	Text = ("Click  Attack   %s  Block   %s  Dash"):format(Config.Keys.Block.Name, Config.Keys.Dash.Name),
+	Text = ("Click Attack   %s Block   %s Dash   Z X C V Moves"):format(Config.Keys.Block.Name, Config.Keys.Dash.Name),
 	Parent = hud,
 })
+
+local function currentMoves()
+	return AbilityConfig.GetMoves(player:GetAttribute("Technique"))
+end
+
+local function updateAbilityBar()
+	local moves = currentMoves()
+	for i, slot in slots do
+		local move = moves and moves[i]
+		slot.Frame.Visible = move ~= nil or (i == 1 and moves == nil)
+		if move then
+			slot.Name.Text = move.Name
+			slot.Cost.Text = (move.CE or 0) > 0 and (math.floor(move.CE) .. " CE") or ""
+			local locked = move.Ultimate and not ultimateUnlocked()
+			slot.Stroke.Color = move.Ultimate and Color3.fromRGB(255, 80, 120) or Color3.fromRGB(70, 55, 100)
+			slot.Frame:SetAttribute("Locked", locked)
+		elseif i == 1 then
+			slot.Name.Text = "Spin a Cursed Technique"
+			slot.Cost.Text = ""
+			slot.Frame:SetAttribute("Locked", false)
+		end
+	end
+end
 
 local function updateInfo()
 	local clan = player:GetAttribute("Clan") or "No Clan"
 	local technique = player:GetAttribute("Technique") or "No Technique"
 	infoLabel.Text = clan .. "  ·  " .. technique
+	updateAbilityBar()
 end
-player:GetAttributeChangedSignal("Clan"):Connect(updateInfo)
-player:GetAttributeChangedSignal("Technique"):Connect(updateInfo)
+
+local function updateStats()
+	local level = player:GetAttribute("Level") or 1
+	local xp = player:GetAttribute("XP") or 0
+	local needed = player:GetAttribute("XPToNext") or Progression.XPForLevel(level)
+	local grade = Progression.GetGrade(level)
+	levelLabel.Text = "LEVEL " .. level
+	gradeLabel.Text = string.upper(grade.Name)
+	gradeLabel.TextColor3 = grade.Color
+	if level >= Progression.MaxLevel then
+		xpFill.Size = UDim2.fromScale(1, 1)
+		xpText.Text = "MAX LEVEL"
+	else
+		xpFill.Size = UDim2.fromScale(math.clamp(xp / math.max(needed, 1), 0, 1), 1)
+		xpText.Text = ("XP %s / %s"):format(formatNumber(xp), formatNumber(needed))
+	end
+	yenLabel.Text = "¥" .. formatNumber(player:GetAttribute("Yen") or 0)
+	updateAbilityBar()
+end
+
+for _, attribute in { "Clan", "Technique" } do
+	player:GetAttributeChangedSignal(attribute):Connect(updateInfo)
+end
+for _, attribute in { "Level", "XP", "XPToNext", "Yen" } do
+	player:GetAttributeChangedSignal(attribute):Connect(updateStats)
+end
 updateInfo()
+updateStats()
 
 local function updateHealth()
 	if not humanoid then
@@ -357,27 +453,114 @@ local function updateCE()
 	ceText.Text = ("CE  %d / %d"):format(math.floor(ce), math.floor(maxCE))
 end
 
--- Show the HUD (and hide Roblox's own health bar) once the menu is gone
-task.spawn(function()
-	playerGui:WaitForChild("LoadingScreen", 5) -- give the menu a moment to appear
-	while inMenu() do
-		task.wait(0.2)
+-- Cooldown overlays
+RunService.RenderStepped:Connect(function()
+	if not hud.Enabled then
+		return
 	end
-	pcall(StarterGui.SetCoreGuiEnabled, StarterGui, Enum.CoreGuiType.Health, false)
-	hud.Enabled = true
+	local now = os.clock()
+	local moves = currentMoves()
+	for i, slot in slots do
+		local move = moves and moves[i]
+		if slot.Frame:GetAttribute("Locked") then
+			slot.Shade.Size = UDim2.fromScale(1, 1)
+			slot.Timer.TextSize = 13
+			slot.Timer.Text = "LV " .. Progression.UltimateUnlockLevel
+		elseif move and (cooldownEnds[i] or 0) > now then
+			local left = cooldownEnds[i] - now
+			slot.Shade.Size = UDim2.fromScale(1, math.clamp(left / (move.Cooldown or 1), 0, 1))
+			slot.Timer.TextSize = 22
+			slot.Timer.Text = left >= 10 and tostring(math.ceil(left)) or ("%.1f"):format(left)
+		else
+			slot.Shade.Size = UDim2.fromScale(1, 0)
+			slot.Timer.Text = ""
+		end
+	end
 end)
+
+-- Show the HUD only while the menu is closed
+local function refreshHud()
+	hud.Enabled = not inMenu()
+	if hud.Enabled then
+		pcall(StarterGui.SetCoreGuiEnabled, StarterGui, Enum.CoreGuiType.Health, false)
+	end
+end
+player:GetAttributeChangedSignal("MenuOpen"):Connect(refreshHud)
+refreshHud()
+
+---------------------------------------------------------------------
+-- NOTIFICATIONS (level ups, rewards, codes, rare spins...)
+---------------------------------------------------------------------
+local toastGui = create("ScreenGui", {
+	Name = "Notifications",
+	ResetOnSpawn = false,
+	DisplayOrder = 150,
+	Parent = playerGui,
+})
+local toastList = create("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.5, 0, 0, 70),
+	Size = UDim2.fromOffset(520, 300),
+	BackgroundTransparency = 1,
+	Parent = toastGui,
+})
+create("UIListLayout", {
+	HorizontalAlignment = Enum.HorizontalAlignment.Center,
+	Padding = UDim.new(0, 6),
+	Parent = toastList,
+})
+
+local function toast(text, color)
+	local label = create("TextLabel", {
+		AutomaticSize = Enum.AutomaticSize.XY,
+		Size = UDim2.fromOffset(0, 32),
+		BackgroundColor3 = Color3.fromRGB(12, 8, 20),
+		BackgroundTransparency = 0.2,
+		Font = Enum.Font.GothamBlack,
+		TextSize = 18,
+		TextColor3 = typeof(color) == "Color3" and color or Color3.new(1, 1, 1),
+		TextStrokeTransparency = 0.5,
+		Text = tostring(text),
+		Parent = toastList,
+	})
+	corner(label, 6)
+	create("UIPadding", {
+		PaddingLeft = UDim.new(0, 14),
+		PaddingRight = UDim.new(0, 14),
+		PaddingTop = UDim.new(0, 6),
+		PaddingBottom = UDim.new(0, 6),
+		Parent = label,
+	})
+	task.delay(3.5, function()
+		local fade = TweenService:Create(label, TweenInfo.new(0.5), {
+			TextTransparency = 1,
+			TextStrokeTransparency = 1,
+			BackgroundTransparency = 1,
+		})
+		fade:Play()
+		fade.Completed:Wait()
+		label:Destroy()
+	end)
+	while #toastList:GetChildren() > 7 do -- layout + 6 toasts max
+		for _, child in toastList:GetChildren() do
+			if child:IsA("TextLabel") then
+				child:Destroy()
+				break
+			end
+		end
+	end
+end
+
+if gameRemotes then
+	local notify = gameRemotes:WaitForChild("Notify", 10)
+	if notify then
+		notify.OnClientEvent:Connect(toast)
+	end
+end
 
 ---------------------------------------------------------------------
 -- ANIMATIONS
 ---------------------------------------------------------------------
-local function playTrack(name, fadeTime)
-	local track = tracks[name]
-	if track then
-		track:Play(fadeTime or 0.05)
-	end
-	return track
-end
-
 local function toAnimationId(id)
 	if type(id) == "number" then
 		id = tostring(id)
@@ -387,38 +570,69 @@ local function toAnimationId(id)
 	return number and ("rbxassetid://" .. number) or nil
 end
 
+local function loadOne(animator, label, rawId)
+	local id = toAnimationId(rawId)
+	if not id then
+		return nil
+	end
+	local animation = Instance.new("Animation")
+	animation.AnimationId = id
+	local ok, track = pcall(animator.LoadAnimation, animator, animation)
+	if not ok then
+		showError("Couldn't load the '" .. label .. "' animation: " .. tostring(track))
+		return nil
+	end
+	track.Priority = Enum.AnimationPriority.Action
+	track.Looped = false
+	-- A track that never gets a length means Roblox refused to load the animation
+	task.delay(6, function()
+		if track.Length == 0 then
+			showError(
+				("'%s' animation (%s) didn't load. Check: it was published by the SAME account or group "
+					.. "that owns this game, it was made on an R6 rig, and the ID is from 'Save to Roblox'."):format(
+					label,
+					id
+				)
+			)
+		end
+	end)
+	return track
+end
+
 local function loadTracks(animator)
 	tracks = {}
 	local animations = table.clone(Config.Animations or {})
 	if not toAnimationId(animations.Block) then
 		animations.Block = DEFAULT_BLOCK_ANIMATION
 	end
-
 	for name, rawId in animations do
-		local id = toAnimationId(rawId)
-		if id then
-			local animation = Instance.new("Animation")
-			animation.AnimationId = id
-			local ok, track = pcall(animator.LoadAnimation, animator, animation)
-			if ok then
-				track.Priority = Enum.AnimationPriority.Action
-				track.Looped = false
-				tracks[name] = track
-				-- A track that never gets a length means Roblox refused to load the animation
-				task.delay(6, function()
-					if track.Length == 0 then
-						showError(
-							("'%s' animation (%s) didn't load. Check: it was published by the SAME account or group "
-								.. "that owns this game, it was made on an R6 rig (game must be R6 Only), "
-								.. "and the ID is from 'Save to Roblox'."):format(name, id)
-						)
-					end
-				end)
-			else
-				showError("Couldn't load the '" .. name .. "' animation: " .. tostring(track))
-			end
-		end
+		tracks[name] = loadOne(animator, name, rawId)
 	end
+end
+
+local function loadAbilityTracks()
+	abilityTracks = {}
+	local animator = humanoid and humanoid:FindFirstChildOfClass("Animator")
+	local moves = currentMoves()
+	if not animator or not moves then
+		return
+	end
+	for i, move in moves do
+		local id = move.Animation
+		if move.Type == "Domain" and not toAnimationId(id) then
+			id = AbilityConfig.SharedDomainAnimation
+		end
+		abilityTracks[i] = loadOne(animator, move.Name, id)
+	end
+end
+player:GetAttributeChangedSignal("Technique"):Connect(loadAbilityTracks)
+
+local function playTrack(name, fadeTime)
+	local track = tracks[name]
+	if track then
+		track:Play(fadeTime or 0.05)
+	end
+	return track
 end
 
 ---------------------------------------------------------------------
@@ -485,6 +699,7 @@ local function onCharacterAdded(newCharacter)
 	blocking = false
 
 	loadTracks(humanoid:WaitForChild("Animator"))
+	loadAbilityTracks()
 
 	table.insert(connections, humanoid.HealthChanged:Connect(updateHealth))
 	table.insert(connections, humanoid:GetPropertyChangedSignal("MaxHealth"):Connect(updateHealth))
@@ -492,17 +707,23 @@ local function onCharacterAdded(newCharacter)
 	table.insert(connections, newCharacter:GetAttributeChangedSignal("MaxCE"):Connect(updateCE))
 
 	-- If the server ends your block (guard break), drop the guard here too
-	table.insert(connections, newCharacter:GetAttributeChangedSignal("Blocking"):Connect(function()
-		if not newCharacter:GetAttribute("Blocking") and blocking then
-			stopBlock(false)
-		end
-	end))
+	table.insert(
+		connections,
+		newCharacter:GetAttributeChangedSignal("Blocking"):Connect(function()
+			if not newCharacter:GetAttribute("Blocking") and blocking then
+				stopBlock(false)
+			end
+		end)
+	)
 
-	table.insert(connections, newCharacter:GetAttributeChangedSignal("StunnedUntil"):Connect(function()
-		if isStunned() then
-			playTrack("Hit")
-		end
-	end))
+	table.insert(
+		connections,
+		newCharacter:GetAttributeChangedSignal("StunnedUntil"):Connect(function()
+			if isStunned() then
+				playTrack("Hit")
+			end
+		end)
+	)
 
 	updateHealth()
 	updateCE()
@@ -565,6 +786,33 @@ local function tryDash()
 	playTrack("Dash")
 end
 
+local function tryAbility(slot)
+	if not canAct() or blocking then
+		return
+	end
+	local moves = currentMoves()
+	local move = moves and moves[slot]
+	if not move then
+		if not moves then
+			toast("Spin a Cursed Technique first!", Color3.fromRGB(255, 120, 120))
+		end
+		return
+	end
+	if move.Ultimate and not ultimateUnlocked() then
+		toast("Ultimate unlocks at level " .. Progression.UltimateUnlockLevel, Color3.fromRGB(255, 120, 120))
+		return
+	end
+	if (cooldownEnds[slot] or 0) > os.clock() then
+		return
+	end
+	fireServer("Ability", slot)
+end
+
+local abilityKeys = {}
+for i, key in AbilityConfig.Keys do
+	abilityKeys[key] = i
+end
+
 UserInputService.InputBegan:Connect(function(input, gameProcessed)
 	if gameProcessed or inMenu() then
 		return
@@ -576,6 +824,8 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		startBlock()
 	elseif input.KeyCode == Config.Keys.Dash then
 		tryDash()
+	elseif abilityKeys[input.KeyCode] then
+		tryAbility(abilityKeys[input.KeyCode])
 	end
 end)
 
@@ -602,10 +852,16 @@ local FX_COLORS = {
 	Final = Color3.fromRGB(255, 60, 80),
 	Block = Color3.fromRGB(90, 170, 255),
 	GuardBreak = Color3.fromRGB(255, 170, 40),
+	BlackFlash = Color3.fromRGB(200, 0, 30),
+	Jackpot = Color3.fromRGB(120, 255, 160),
+}
+local FX_TEXT = {
+	GuardBreak = "GUARD BREAK",
+	Jackpot = "JACKPOT!",
 }
 
 local function hitEffect(position, kind)
-	local big = kind == "Final" or kind == "GuardBreak"
+	local big = kind == "Final" or kind == "GuardBreak" or kind == "BlackFlash"
 	local part = create("Part", {
 		Shape = Enum.PartType.Ball,
 		Size = Vector3.one * (big and 1.5 or 1),
@@ -620,8 +876,9 @@ local function hitEffect(position, kind)
 		Transparency = 0.15,
 		Parent = workspace,
 	})
+	local size = kind == "BlackFlash" and 12 or (big and 7 or 4)
 	local tween = TweenService:Create(part, TweenInfo.new(big and 0.35 or 0.2, Enum.EasingStyle.Quad), {
-		Size = Vector3.one * (big and 7 or 4),
+		Size = Vector3.one * size,
 		Transparency = 1,
 	})
 	tween.Completed:Connect(function()
@@ -642,22 +899,26 @@ local function damageNumber(position, amount, kind)
 		Parent = workspace,
 	})
 	local billboard = create("BillboardGui", {
-		Size = UDim2.fromOffset(120, 40),
+		Size = UDim2.fromOffset(180, 40),
 		AlwaysOnTop = true,
 		Parent = anchor,
 	})
-	local text = kind == "GuardBreak" and "GUARD BREAK" or tostring(amount)
+	local text = FX_TEXT[kind] or tostring(amount)
+	if kind == "BlackFlash" then
+		text = "BLACK FLASH " .. tostring(amount)
+	end
 	local label = create("TextLabel", {
 		Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 1,
 		Font = Enum.Font.GothamBlack,
-		TextSize = (kind == "Final" or kind == "GuardBreak") and 28 or 22,
+		TextSize = (kind == "Hit" or kind == "Block") and 22 or 28,
 		TextColor3 = FX_COLORS[kind] or FX_COLORS.Hit,
 		TextStrokeTransparency = 0.3,
 		Text = text,
 		Parent = billboard,
 	})
-	TweenService:Create(billboard, TweenInfo.new(0.8, Enum.EasingStyle.Quad), { StudsOffset = Vector3.new(0, 2.5, 0) }):Play()
+	TweenService:Create(billboard, TweenInfo.new(0.8, Enum.EasingStyle.Quad), { StudsOffset = Vector3.new(0, 2.5, 0) })
+		:Play()
 	TweenService:Create(label, TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
 		TextTransparency = 1,
 		TextStrokeTransparency = 1,
@@ -671,6 +932,15 @@ if remote then
 			hitEffect(...)
 		elseif action == "Damage" then
 			damageNumber(...)
+		elseif action == "AbilityStart" then
+			local slot, cooldown = ...
+			cooldownEnds[slot] = os.clock() + cooldown
+			local track = abilityTracks[slot]
+			if track then
+				track:Play(0.05)
+			end
+		elseif action == "AbilityFail" then
+			toast(..., Color3.fromRGB(255, 120, 120))
 		end
 	end)
 end

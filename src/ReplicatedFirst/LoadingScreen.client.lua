@@ -1,5 +1,6 @@
 -- LoadingScreen (LocalScript) — put in ReplicatedFirst
--- Jujutsu Ascension loading screen + main menu + clan spin
+-- Jujutsu Ascension loading screen + main menu + clan/CT spins + codes.
+-- The menu can be reopened from the in-game MENU button (it sets the player's "MenuOpen" attribute).
 
 local ReplicatedFirst = game:GetService("ReplicatedFirst")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -13,6 +14,7 @@ local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
 ReplicatedFirst:RemoveDefaultLoadingScreen()
+player:SetAttribute("MenuOpen", true) -- tells the combat HUD and controls to wait
 pcall(StarterGui.SetCoreGuiEnabled, StarterGui, Enum.CoreGuiType.All, false)
 
 ---------------------------------------------------------------------
@@ -26,7 +28,10 @@ local TIPS = {
 	"Tip: Higher grade curses drop more XP.",
 	"Tip: Blocking reduces incoming damage.",
 	"Tip: Watch your cursed energy before using techniques.",
-	"Tip: Reach Special Grade to unlock your Domain Expansion.",
+	"Tip: Reach level 45 (Grade 1) to unlock your ultimate on V.",
+	"Tip: Earn Yen by exorcising curses, then buy more spins.",
+	"Tip: Check the CODES tab for free spins.",
+	"Tip: The 4th hit of an M1 combo breaks blocks.",
 	"Tip: Dash to escape when a curse is about to hit you.",
 }
 
@@ -194,6 +199,16 @@ local spinCTButton = makeButton(
 	root
 )
 spinCTButton.TextSize = 20
+local codesButton = makeButton(
+	"CODES",
+	UDim2.new(0.5, 0, 0.6, 194),
+	UDim2.fromOffset(240, 50),
+	Color3.fromRGB(90, 220, 140),
+	Color3.fromRGB(180, 255, 200),
+	root
+)
+codesButton.TextSize = 20
+codesButton.Visible = false
 playButton.Visible = false
 spinClanButton.Visible = false
 spinCTButton.Visible = false
@@ -211,6 +226,10 @@ TweenService:Create(
 -- Cursed energy particles floating upward
 task.spawn(function()
 	while gui.Parent do
+		if not root.Visible then
+			task.wait(0.5)
+			continue
+		end
 		local size = math.random(3, 7)
 		local startX = math.random()
 		local particle = create("Frame", {
@@ -327,6 +346,7 @@ end
 	RemotesName  folder name in ReplicatedStorage made by the server script
 	GetFn        RemoteFunction that returns the player's data
 	SpinFn       RemoteFunction that spins
+	BuyFn        RemoteFunction that buys one spin with Yen
 	Field        field in the server's reply holding the result (e.g. "Clan")
 	ServerName   server script name, for the error message
 	EmptyText    shown when the player has nothing yet
@@ -394,9 +414,18 @@ local function createSpinScreen(spec)
 		screen
 	)
 	spinButton.TextSize = 28
+	local buyButton = makeButton(
+		"BUY SPIN",
+		UDim2.new(0.5, 0, 0.72, 62),
+		UDim2.fromOffset(220, 42),
+		Color3.fromRGB(90, 220, 140),
+		Color3.fromRGB(180, 255, 200),
+		screen
+	)
+	buyButton.TextSize = 17
 	local backButton = makeButton(
 		"BACK",
-		UDim2.new(0.5, 0, 0.72, 72),
+		UDim2.new(0.5, 0, 0.72, 116),
 		UDim2.fromOffset(160, 44),
 		Color3.fromRGB(90, 90, 100),
 		Color3.fromRGB(200, 200, 210),
@@ -501,7 +530,12 @@ local function createSpinScreen(spec)
 	end
 
 	local function updateSpins()
-		spinsLabel.Text = data and ("Spins left: " .. tostring(data.Spins)) or ""
+		if not data then
+			spinsLabel.Text = ""
+			return
+		end
+		spinsLabel.Text = ("Spins left: %s     Yen: ¥%s"):format(tostring(data.Spins or 0), tostring(data.Yen or 0))
+		buyButton.Text = data.Price and ("BUY SPIN  ¥" .. data.Price) or "BUY SPIN"
 	end
 
 	local function showItem(name)
@@ -537,7 +571,7 @@ local function createSpinScreen(spec)
 	end
 
 	local function loadData()
-		if data or not remotes then
+		if not remotes then
 			return
 		end
 		local remote = remotes:FindFirstChild(spec.GetFn)
@@ -578,6 +612,10 @@ local function createSpinScreen(spec)
 		spinButton.Text = "..."
 
 		local ok, result = pcall(remote.InvokeServer, remote)
+		if ok and type(result) == "table" and result.Spins ~= nil then
+			data = data or {}
+			data.Spins, data.Yen, data.Price = result.Spins, result.Yen, result.Price
+		end
 		if not ok or type(result) ~= "table" or not result.Ok then
 			spinsLabel.Text = (ok and type(result) == "table" and result.Message) or "Spin failed, try again"
 			task.wait(1.5)
@@ -605,15 +643,40 @@ local function createSpinScreen(spec)
 			delay *= 1.11
 		end
 
-		data = data or {}
 		data[spec.Field] = result[spec.Field]
-		data.Spins = result.Spins
 		showItem(result[spec.Field])
 		reveal(result[spec.Field])
 		updateSpins()
 
 		spinButton.Text = "SPIN"
 		spinning = false
+	end)
+
+	local buying = false
+	buyButton.Activated:Connect(function()
+		if spinning or buying or not remotes then
+			return
+		end
+		local remote = remotes:FindFirstChild(spec.BuyFn)
+		if not remote then
+			return
+		end
+		buying = true
+		local ok, result = pcall(remote.InvokeServer, remote)
+		if ok and type(result) == "table" then
+			if result.Spins ~= nil then
+				data = data or {}
+				data.Spins, data.Yen, data.Price = result.Spins, result.Yen, result.Price
+			end
+			spinsLabel.Text = result.Message or ""
+			if not result.Ok then
+				task.wait(1.5)
+			else
+				task.wait(0.6)
+			end
+		end
+		updateSpins()
+		buying = false
 	end)
 
 	backButton.Activated:Connect(function()
@@ -653,7 +716,7 @@ local function createSpinScreen(spec)
 	local function open()
 		screen.Visible = true
 		refresh()
-		if resolved and not data then
+		if resolved then
 			task.spawn(function()
 				loadData()
 				if screen.Visible and not spinning then
@@ -676,8 +739,9 @@ local clanScreen = createSpinScreen({
 	RemotesName = "ClanRemotes",
 	GetFn = "GetClanData",
 	SpinFn = "SpinClan",
+	BuyFn = "BuyClanSpin",
 	Field = "Clan",
-	ServerName = "ClanServer",
+	ServerName = "SpinServer",
 	EmptyText = "Spin to get your clan!",
 })
 
@@ -691,13 +755,146 @@ local ctScreen = createSpinScreen({
 	RemotesName = "CTRemotes",
 	GetFn = "GetCTData",
 	SpinFn = "SpinCT",
+	BuyFn = "BuyCTSpin",
 	Field = "Technique",
-	ServerName = "CTServer",
+	ServerName = "SpinServer",
 	EmptyText = "Spin to get your cursed technique!",
 })
 
+---------------------------------------------------------------------
+-- CODES SCREEN
+---------------------------------------------------------------------
+local codesScreen = create("Frame", {
+	Size = UDim2.fromScale(1, 1),
+	BackgroundColor3 = Color3.new(0, 0, 0),
+	BorderSizePixel = 0,
+	Visible = false,
+	ZIndex = 10,
+	Parent = gui,
+})
+local codesTitle = create("TextLabel", {
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.5, 0, 0, 30),
+	Size = UDim2.new(0.4, 0, 0, 50),
+	BackgroundTransparency = 1,
+	Text = "CODES",
+	Font = Enum.Font.GothamBlack,
+	TextSize = 44,
+	TextColor3 = Color3.new(1, 1, 1),
+	Parent = codesScreen,
+})
+create("UIStroke", { Color = ACCENT, Thickness = 2, Transparency = 0.3, Parent = codesTitle })
+create("TextLabel", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.33),
+	Size = UDim2.new(0.5, 0, 0, 24),
+	BackgroundTransparency = 1,
+	Text = "Enter a code for free rewards!",
+	Font = Enum.Font.GothamBold,
+	TextSize = 18,
+	TextColor3 = Color3.fromRGB(150, 150, 160),
+	Parent = codesScreen,
+})
+local codeBox = create("TextBox", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.43),
+	Size = UDim2.fromOffset(380, 56),
+	BackgroundColor3 = Color3.fromRGB(25, 15, 40),
+	ClearTextOnFocus = false,
+	PlaceholderText = "Type code here...",
+	PlaceholderColor3 = Color3.fromRGB(110, 100, 130),
+	Text = "",
+	Font = Enum.Font.GothamBold,
+	TextSize = 24,
+	TextColor3 = Color3.new(1, 1, 1),
+	Parent = codesScreen,
+})
+corner(codeBox, UDim.new(0, 8))
+create("UIStroke", { Color = ACCENT, Thickness = 2, Parent = codeBox })
+local codeResult = create("TextLabel", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.new(0.5, 0, 0.43, 52),
+	Size = UDim2.new(0.6, 0, 0, 26),
+	BackgroundTransparency = 1,
+	Text = "",
+	Font = Enum.Font.GothamBold,
+	TextSize = 19,
+	TextWrapped = true,
+	TextColor3 = Color3.new(1, 1, 1),
+	Parent = codesScreen,
+})
+local redeemButton = makeButton(
+	"REDEEM",
+	UDim2.fromScale(0.5, 0.62),
+	UDim2.fromOffset(220, 58),
+	Color3.fromRGB(90, 220, 140),
+	Color3.fromRGB(180, 255, 200),
+	codesScreen
+)
+redeemButton.TextSize = 26
+local codesBack = makeButton(
+	"BACK",
+	UDim2.new(0.5, 0, 0.62, 72),
+	UDim2.fromOffset(160, 44),
+	Color3.fromRGB(90, 90, 100),
+	Color3.fromRGB(200, 200, 210),
+	codesScreen
+)
+codesBack.TextSize = 18
+
+local redeeming = false
+local function redeem()
+	if redeeming then
+		return
+	end
+	local code = codeBox.Text
+	if code:gsub("%s", "") == "" then
+		codeResult.TextColor3 = Color3.fromRGB(255, 120, 120)
+		codeResult.Text = "Type a code first"
+		return
+	end
+	local remotes = ReplicatedStorage:FindFirstChild("CodesRemotes")
+	local remote = remotes and remotes:FindFirstChild("RedeemCode")
+	if not remote then
+		codeResult.TextColor3 = Color3.fromRGB(255, 120, 120)
+		codeResult.Text = "Codes are offline (CodesServer isn't running)"
+		return
+	end
+	redeeming = true
+	redeemButton.Text = "..."
+	local ok, result = pcall(remote.InvokeServer, remote, code)
+	if ok and type(result) == "table" then
+		codeResult.TextColor3 = result.Ok and Color3.fromRGB(120, 255, 150) or Color3.fromRGB(255, 120, 120)
+		codeResult.Text = tostring(result.Message or "")
+		if result.Ok then
+			codeBox.Text = ""
+		end
+	else
+		codeResult.TextColor3 = Color3.fromRGB(255, 120, 120)
+		codeResult.Text = "Something went wrong, try again"
+	end
+	redeemButton.Text = "REDEEM"
+	redeeming = false
+end
+redeemButton.Activated:Connect(redeem)
+codeBox.FocusLost:Connect(function(enterPressed)
+	if enterPressed then
+		redeem()
+	end
+end)
+codesBack.Activated:Connect(function()
+	codesScreen.Visible = false
+end)
+
 spinClanButton.Activated:Connect(clanScreen.Open)
 spinCTButton.Activated:Connect(ctScreen.Open)
+
+spinClanButton.Activated:Connect(clanScreen.Open)
+spinCTButton.Activated:Connect(ctScreen.Open)
+codesButton.Activated:Connect(function()
+	codeResult.Text = ""
+	codesScreen.Visible = true
+end)
 
 ---------------------------------------------------------------------
 -- MAIN MENU
@@ -705,18 +902,13 @@ spinCTButton.Activated:Connect(ctScreen.Open)
 task.wait(0.3)
 barBack.Visible = false
 status.Visible = false
-for _, button in { playButton, spinClanButton, spinCTButton } do
+local menuButtons = { playButton, spinClanButton, spinCTButton, codesButton }
+for _, button in menuButtons do
 	button.Visible = true
 	button.TextTransparency = 1
 	TweenService:Create(button, TweenInfo.new(0.4), { TextTransparency = 0 }):Play()
 end
 
-playButton.Activated:Wait()
-playButton.Active = false
-spinClanButton.Active = false
-spinCTButton.Active = false
-
--- Fade to black, remove the menu, then fade into the game
 local fader = create("Frame", {
 	Size = UDim2.fromScale(1, 1),
 	BackgroundColor3 = Color3.new(0, 0, 0),
@@ -725,16 +917,46 @@ local fader = create("Frame", {
 	ZIndex = 50,
 	Parent = gui,
 })
-local fadeIn = TweenService:Create(fader, TweenInfo.new(0.4, Enum.EasingStyle.Quad), { BackgroundTransparency = 0 })
-fadeIn:Play()
-fadeIn.Completed:Wait()
 
-root:Destroy()
-clanScreen.Screen:Destroy()
-ctScreen.Screen:Destroy()
-pcall(StarterGui.SetCoreGuiEnabled, StarterGui, Enum.CoreGuiType.All, true)
+local transitioning = false
+local function fadeThrough(middle)
+	transitioning = true
+	local fadeIn = TweenService:Create(fader, TweenInfo.new(0.4, Enum.EasingStyle.Quad), { BackgroundTransparency = 0 })
+	fadeIn:Play()
+	fadeIn.Completed:Wait()
+	middle()
+	local fadeOut = TweenService:Create(fader, TweenInfo.new(0.6, Enum.EasingStyle.Quad), { BackgroundTransparency = 1 })
+	fadeOut:Play()
+	fadeOut.Completed:Wait()
+	transitioning = false
+end
 
-local fadeOut = TweenService:Create(fader, TweenInfo.new(0.6, Enum.EasingStyle.Quad), { BackgroundTransparency = 1 })
-fadeOut:Play()
-fadeOut.Completed:Wait()
-gui:Destroy()
+-- PLAY / RESUME: fade into the game
+playButton.Activated:Connect(function()
+	if transitioning or not root.Visible then
+		return
+	end
+	fadeThrough(function()
+		root.Visible = false
+		clanScreen.Screen.Visible = false
+		ctScreen.Screen.Visible = false
+		codesScreen.Visible = false
+		pcall(StarterGui.SetCoreGuiEnabled, StarterGui, Enum.CoreGuiType.All, true)
+		pcall(StarterGui.SetCoreGuiEnabled, StarterGui, Enum.CoreGuiType.Health, false)
+		player:SetAttribute("MenuOpen", false)
+	end)
+end)
+
+-- MENU button in the game: bring the menu back
+player:GetAttributeChangedSignal("MenuOpen"):Connect(function()
+	if player:GetAttribute("MenuOpen") ~= true or root.Visible or transitioning then
+		return
+	end
+	fadeThrough(function()
+		playButton.Text = "RESUME"
+		title.Visible = true
+		tipLabel.Visible = true
+		root.Visible = true
+		pcall(StarterGui.SetCoreGuiEnabled, StarterGui, Enum.CoreGuiType.All, false)
+	end)
+end)
