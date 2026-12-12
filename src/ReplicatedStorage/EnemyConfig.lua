@@ -149,6 +149,9 @@ EnemyConfig.Raid = {
 	},
 }
 
+-- false = no curses spawn when the server starts (set to true to turn them back on)
+EnemyConfig.SpawnCursesAtStart = false
+
 -- Used only when Workspace has no "CurseSpawns" folder
 EnemyConfig.DefaultSpawns = {
 	{ Curse = "Grade4", Position = Vector3.new(45, 5, 10) },

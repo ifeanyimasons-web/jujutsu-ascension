@@ -479,7 +479,17 @@ end)
 -- START
 ---------------------------------------------------------------------
 local spawnFolder = workspace:FindFirstChild("CurseSpawns")
-if spawnFolder then
+if EnemyConfig.SpawnCursesAtStart == false then
+	-- Curses are turned off (EnemyConfig.SpawnCursesAtStart)
+	if spawnFolder then
+		for _, part in spawnFolder:GetDescendants() do
+			if part:IsA("BasePart") then
+				part.Transparency = 1
+				part.CanCollide = false
+			end
+		end
+	end
+elseif spawnFolder then
 	for _, part in spawnFolder:GetDescendants() do
 		if part:IsA("BasePart") then
 			part.Transparency = 1
