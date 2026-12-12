@@ -206,35 +206,110 @@ local function findChildLoose(parent, name)
 	return nil
 end
 
+local OUTFIT_CLASSES = { Accessory = true, Accoutrement = true, Hat = true, Shirt = true, Pants = true, ShirtGraphic = true }
+
 local function isRig(model)
-	return model and model:IsA("Model") and model:FindFirstChildWhichIsA("Humanoid", true) ~= nil
+	return model ~= nil and model:IsA("Model") and model:FindFirstChildWhichIsA("Humanoid", true) ~= nil
+end
+
+-- A model/folder with only accessories and clothes in it (no body): we put them on an NPC body
+local function isOutfit(model)
+	if not model or isRig(model) then
+		return false
+	end
+	for _, child in model:GetChildren() do
+		if OUTFIT_CLASSES[child.ClassName] then
+			return true
+		end
+	end
+	return false
 end
 
 -- Looks for your model: an "NPCModels" folder in ReplicatedStorage, ServerStorage or Workspace,
--- or a rig with the NPC's name left straight in Workspace
+-- or a rig with the NPC's name left straight in Workspace.
+-- Returns the model and "Rig" (a full character) or "Outfit" (just accessories / clothes).
 local function findCustomModel(npcName)
 	for _, container in { ReplicatedStorage, game:GetService("ServerStorage"), workspace } do
 		local folder = findChildLoose(container, "NPCModels")
 		if folder then
 			local model = findChildLoose(folder, npcName)
 			if isRig(model) then
-				return model
+				return model, "Rig"
+			elseif isOutfit(model) then
+				return model, "Outfit"
 			elseif model then
-				warn("[NPC] NPCModels." .. model.Name .. " needs a Humanoid inside it (use Rig Builder)")
+				warn("[NPC] NPCModels." .. model.Name .. " has no body (Humanoid) and no accessories in it")
 			end
 		end
 	end
 	local loose = findChildLoose(workspace, npcName)
 	if isRig(loose) and not loose:GetAttribute("IsNPC") and not Players:GetPlayerFromCharacter(loose) then
-		return loose
+		return loose, "Rig"
 	end
 	return nil
 end
 
+-- Finds an attachment on the body itself (not inside another accessory)
+local function bodyAttachment(rig, name)
+	for _, part in rig:GetChildren() do
+		if part:IsA("BasePart") then
+			local attachment = part:FindFirstChild(name)
+			if attachment and attachment:IsA("Attachment") then
+				return attachment
+			end
+		end
+	end
+	return nil
+end
+
+-- Puts every accessory / shirt / pants from `outfit` onto `rig`
+local function wearOutfit(rig, outfit)
+	local head = rig:FindFirstChild("Head")
+	for _, item in outfit:GetChildren() do
+		if item:IsA("Accoutrement") then
+			local accessory = item:Clone()
+			local handle = accessory:FindFirstChild("Handle")
+			if handle and handle:IsA("BasePart") then
+				for _, weld in handle:GetChildren() do
+					if weld:IsA("JointInstance") or weld:IsA("WeldConstraint") then
+						weld:Destroy() -- old welds to the character it came from
+					end
+				end
+				local itemAttachment = handle:FindFirstChildWhichIsA("Attachment")
+				local target = itemAttachment and bodyAttachment(rig, itemAttachment.Name)
+				if target then
+					handle.CFrame = target.WorldCFrame * itemAttachment.CFrame:Inverse()
+				elseif head then
+					-- Old-style hats with no attachment sit on top of the head
+					handle.CFrame = head.CFrame * CFrame.new(0, 0.5, 0) * accessory.AttachmentPoint:Inverse()
+				end
+				handle.Anchored = true
+				handle.CanCollide = false
+				handle.CanQuery = false
+				handle.CanTouch = false
+				accessory.Parent = rig
+			end
+		elseif item:IsA("Clothing") or item:IsA("ShirtGraphic") or item:IsA("BodyColors") then
+			local existing = rig:FindFirstChildOfClass(item.ClassName)
+			if existing then
+				existing:Destroy()
+			end
+			item:Clone().Parent = rig
+		elseif item:IsA("Decal") and head then
+			-- A face
+			local face = head:FindFirstChildOfClass("Decal")
+			if face then
+				face:Destroy()
+			end
+			item:Clone().Parent = head
+		end
+	end
+end
+
 local function makeNPCModel(info)
 	-- A custom model you made wins
-	local template = findCustomModel(info.Name)
-	if template then
+	local template, kind = findCustomModel(info.Name)
+	if template and kind == "Rig" then
 		template.Archivable = true
 		local model = template:Clone()
 		if template:IsDescendantOf(workspace) then
@@ -274,7 +349,11 @@ local function makeNPCModel(info)
 			end
 		end
 	end
-	addLook(model, info)
+	if template and kind == "Outfit" then
+		wearOutfit(model, template) -- your accessories instead of the block hair/blindfold
+	else
+		addLook(model, info)
+	end
 	return model
 end
 
