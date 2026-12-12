@@ -12,7 +12,7 @@ CombatConfig.Animations = {
 	M1_2 = "", -- second punch
 	M1_3 = "", -- third punch
 	M1_4 = "", -- final hit (knockback)
-	Block = "rbxassetid://90170401709296", -- plays once, then holds its last frame while block is held
+	Block = "rbxassetid://84028844200857", -- plays once, then holds its last frame while block is held
 	Dash = "",
 	Hit = "", -- plays when you get hit
 }

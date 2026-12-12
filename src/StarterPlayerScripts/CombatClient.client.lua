@@ -13,7 +13,7 @@ local Debris = game:GetService("Debris")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
-local DEFAULT_BLOCK_ANIMATION = "rbxassetid://90170401709296"
+local DEFAULT_BLOCK_ANIMATION = "rbxassetid://84028844200857"
 
 ---------------------------------------------------------------------
 -- ON-SCREEN ERRORS (so you don't need the Output window)
