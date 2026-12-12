@@ -284,10 +284,12 @@ local function spawnNPC(info)
 		return
 	end
 	model.Name = info.Name
-	local humanoid = model:FindFirstChildOfClass("Humanoid")
-	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-	humanoid.MaxHealth = 1e6
-	humanoid.Health = 1e6
+	local humanoid = model:FindFirstChildWhichIsA("Humanoid", true)
+	if humanoid then
+		humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		humanoid.MaxHealth = 1e6
+		humanoid.Health = 1e6
+	end
 	model:SetAttribute("IsNPC", true)
 
 	-- Position: a part in Workspace.NPCSpots with the NPC's name, else the config position
@@ -301,7 +303,11 @@ local function spawnNPC(info)
 		Core.PlaceOnGround(model, info.Position or Vector3.new(0, 3, 0))
 	end
 
-	local head = model:FindFirstChild("Head")
+	-- Name tag and prompt go on the head (or any part if the model has no Head)
+	local head = model:FindFirstChild("Head", true)
+		or model:FindFirstChild("HumanoidRootPart", true)
+		or model.PrimaryPart
+		or model:FindFirstChildWhichIsA("BasePart", true)
 	local billboard = Instance.new("BillboardGui")
 	billboard.Size = UDim2.fromOffset(200, 50)
 	billboard.StudsOffset = Vector3.new(0, 2.6, 0)
@@ -338,7 +344,7 @@ local function spawnNPC(info)
 	prompt.RequiresLineOfSight = false
 	prompt:SetAttribute("OpenPanel", info.Role)
 	prompt:SetAttribute("NPC", info.Name)
-	prompt.Parent = model:FindFirstChild("HumanoidRootPart") or head
+	prompt.Parent = model:FindFirstChild("HumanoidRootPart", true) or head
 
 	model.Parent = npcFolder
 end
