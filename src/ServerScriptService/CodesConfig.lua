@@ -3,6 +3,7 @@
 --
 -- How to add a code:
 --   ["CODENAME"] = { Rewards = { ClanSpins = 5, CTSpins = 5, Yen = 1000, XP = 500 } },
+--   Items work too: Rewards = { Items = { ["XP Scroll"] = 1, ["Healing Talisman"] = 5 } }
 --
 -- Optional extras:
 --   Expires = { Year = 2027, Month = 1, Day = 31 },   -- stops working after this day (UTC)

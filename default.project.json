@@ -29,6 +29,24 @@
       },
       "EnemyConfig": {
         "$path": "src/ReplicatedStorage/EnemyConfig.lua"
+      },
+      "ItemConfig": {
+        "$path": "src/ReplicatedStorage/ItemConfig.lua"
+      },
+      "QuestConfig": {
+        "$path": "src/ReplicatedStorage/QuestConfig.lua"
+      },
+      "DailyConfig": {
+        "$path": "src/ReplicatedStorage/DailyConfig.lua"
+      },
+      "MonetizationConfig": {
+        "$path": "src/ReplicatedStorage/MonetizationConfig.lua"
+      },
+      "SoundConfig": {
+        "$path": "src/ReplicatedStorage/SoundConfig.lua"
+      },
+      "SoundPlayer": {
+        "$path": "src/ReplicatedStorage/SoundPlayer.lua"
       }
     },
     "ServerScriptService": {
@@ -36,6 +54,9 @@
       "$ignoreUnknownInstances": true,
       "PlayerData": {
         "$path": "src/ServerScriptService/PlayerData.lua"
+      },
+      "Remotes": {
+        "$path": "src/ServerScriptService/Remotes.lua"
       },
       "CombatCore": {
         "$path": "src/ServerScriptService/CombatCore.lua"
@@ -54,6 +75,30 @@
       },
       "EnemyServer": {
         "$path": "src/ServerScriptService/EnemyServer.server.lua"
+      },
+      "StateServer": {
+        "$path": "src/ServerScriptService/StateServer.server.lua"
+      },
+      "InventoryServer": {
+        "$path": "src/ServerScriptService/InventoryServer.server.lua"
+      },
+      "QuestServer": {
+        "$path": "src/ServerScriptService/QuestServer.server.lua"
+      },
+      "DailyServer": {
+        "$path": "src/ServerScriptService/DailyServer.server.lua"
+      },
+      "MonetizationServer": {
+        "$path": "src/ServerScriptService/MonetizationServer.server.lua"
+      },
+      "LeaderboardServer": {
+        "$path": "src/ServerScriptService/LeaderboardServer.server.lua"
+      },
+      "TradeServer": {
+        "$path": "src/ServerScriptService/TradeServer.server.lua"
+      },
+      "AdminServer": {
+        "$path": "src/ServerScriptService/AdminServer.server.lua"
       }
     },
     "StarterPlayer": {
@@ -64,6 +109,9 @@
         "$ignoreUnknownInstances": true,
         "CombatClient": {
           "$path": "src/StarterPlayerScripts/CombatClient.client.lua"
+        },
+        "GameUI": {
+          "$path": "src/StarterPlayerScripts/GameUI.client.lua"
         }
       }
     }

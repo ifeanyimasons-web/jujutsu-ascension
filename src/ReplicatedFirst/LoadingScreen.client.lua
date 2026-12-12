@@ -323,6 +323,17 @@ barConnection:Disconnect()
 barFill.Size = UDim2.fromScale(1, 1)
 status.Text = "Ready"
 
+-- Sounds (SoundConfig in ReplicatedStorage)
+local soundPlayer = nil
+local function playSound(name)
+	if not soundPlayer then
+		local module = ReplicatedStorage:FindFirstChild("SoundPlayer")
+		local ok, result = pcall(require, module)
+		soundPlayer = ok and result or { Play = function() end }
+	end
+	soundPlayer.Play(name)
+end
+
 ---------------------------------------------------------------------
 -- SPIN SCREENS (one design, used for both Clan and CT)
 ---------------------------------------------------------------------
@@ -561,6 +572,7 @@ local function createSpinScreen(spec)
 	end
 
 	local function reveal(name)
+		playSound("Reveal")
 		local item = getItem(name)
 		local big = item and BIG_REVEAL[item.Rarity]
 		flash.BackgroundColor3 = colorOf(name)
@@ -639,6 +651,7 @@ local function createSpinScreen(spec)
 			nameLabel.Text = string.upper(item.Name)
 			nameLabel.TextColor3 = color
 			nameStroke.Color = color
+			playSound("Spin")
 			task.wait(delay)
 			delay *= 1.11
 		end

@@ -10,6 +10,8 @@ local Debris = game:GetService("Debris")
 local Config = require(ReplicatedStorage:WaitForChild("CombatConfig"))
 local Progression = require(ReplicatedStorage:WaitForChild("ProgressionConfig"))
 local PlayerData = require(ServerScriptService:WaitForChild("PlayerData"))
+local ItemConfig = require(ReplicatedStorage:WaitForChild("ItemConfig"))
+local Monetization = require(ReplicatedStorage:WaitForChild("MonetizationConfig"))
 
 local Core = {}
 Core.Config = Config
@@ -100,6 +102,28 @@ function Core.GetModifiers(player)
 		Config.ClanBonuses[player:GetAttribute("Clan") or ""],
 		Config.TechniqueBonuses[player:GetAttribute("Technique") or ""],
 	}
+	-- Equipped cursed tool
+	local tool = ItemConfig.GetItem(player:GetAttribute("EquippedTool"))
+	if tool and tool.Bonuses then
+		table.insert(sources, tool.Bonuses)
+	end
+	-- Game passes
+	for key, bonuses in Monetization.PassBonuses do
+		if player:GetAttribute("Pass_" .. key) then
+			table.insert(sources, bonuses)
+		end
+	end
+	-- XP / Yen boosts from items
+	local data = PlayerData.Get(player)
+	if data and data.Boosts then
+		local now = os.time()
+		if (data.Boosts.XP or 0) > now then
+			table.insert(sources, { XPGain = 2 })
+		end
+		if (data.Boosts.Yen or 0) > now then
+			table.insert(sources, { YenGain = 2 })
+		end
+	end
 	for _, source in sources do
 		for key, value in source do
 			if type(value) ~= "number" then
@@ -302,6 +326,7 @@ local function collectHumanoids(parts, exclude)
 		if
 			humanoid
 			and model ~= exclude
+			and not model:GetAttribute("IsNPC")
 			and humanoid.Health > 0
 			and not seen[humanoid]
 			and model:FindFirstChild("HumanoidRootPart")

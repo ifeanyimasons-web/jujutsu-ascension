@@ -486,7 +486,7 @@ local function onPlayerAdded(player)
 		task.spawn(onCharacterAdded, player, player.Character)
 	end
 	-- Clan / CT / level can load or change after spawning
-	for _, attribute in { "Clan", "Technique", "Level" } do
+	for _, attribute in { "Clan", "Technique", "Level", "EquippedTool" } do
 		player:GetAttributeChangedSignal(attribute):Connect(function()
 			if player.Character then
 				Core.ApplyStats(player, player.Character, attribute ~= "Level")
@@ -515,6 +515,7 @@ Core.Killed:Connect(function(victimHumanoid, killer)
 	PlayerData.AddXP(killer, xp)
 	PlayerData.AddYen(killer, yen)
 	PlayerData.Increment(killer, "Kills", 1)
+	PlayerData.FireEvent(killer, "PvPKill", victim)
 	Core.AddEvolutionKill(killer)
 	PlayerData.Notify(
 		killer,

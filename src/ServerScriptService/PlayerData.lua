@@ -7,6 +7,7 @@ local DataStoreService = game:GetService("DataStoreService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Progression = require(ReplicatedStorage:WaitForChild("ProgressionConfig"))
+local ItemConfig = require(ReplicatedStorage:WaitForChild("ItemConfig"))
 
 local PlayerData = {}
 
@@ -27,6 +28,16 @@ local function defaultData()
 		Codes = {}, -- [CODE] = true
 		Kills = 0,
 		Evolution = 0, -- hidden progress counter
+		Inventory = {}, -- [itemName] = count
+		EquippedTool = nil, -- cursed tool name
+		Quests = {}, -- [questId] = progress (active quests)
+		QuestCooldowns = {}, -- [questId] = os.time() when it can be taken again
+		CompletedQuests = {}, -- [questId] = true (one-time quests)
+		DailyStreak = 0,
+		LastDailyDay = 0, -- UTC day number of the last claimed daily reward
+		Boosts = {}, -- [boostName] = os.time() when it ends
+		Settings = {},
+		Receipts = {}, -- Robux purchases already given (so nothing is given twice)
 	}
 end
 
@@ -46,12 +57,20 @@ if not notifyRemote then
 	notifyRemote.Parent = remotes
 end
 
-function PlayerData.Notify(player, text, color)
-	notifyRemote:FireClient(player, text, color)
+-- sound (optional) is a name from SoundConfig.SFX, e.g. "LevelUp"
+function PlayerData.Notify(player, text, color, sound)
+	notifyRemote:FireClient(player, text, color, sound)
 end
 
-function PlayerData.NotifyAll(text, color)
-	notifyRemote:FireAllClients(text, color)
+function PlayerData.NotifyAll(text, color, sound)
+	notifyRemote:FireAllClients(text, color, sound)
+end
+
+-- Game events other scripts can listen to (quests use these), e.g. ("KillCurse", "Grade4")
+local gameEvent = Instance.new("BindableEvent")
+PlayerData.GameEvent = gameEvent.Event -- (player, eventName, ...)
+function PlayerData.FireEvent(player, eventName, ...)
+	gameEvent:Fire(player, eventName, ...)
 end
 
 ---------------------------------------------------------------------
@@ -108,11 +127,15 @@ local function sync(player)
 	player:SetAttribute("Grade", grade.Name)
 	player:SetAttribute("Clan", data.Clan)
 	player:SetAttribute("Technique", data.Technique)
+	player:SetAttribute("EquippedTool", data.EquippedTool)
+	player:SetAttribute("ClanSpins", data.ClanSpins)
+	player:SetAttribute("CTSpins", data.CTSpins)
 
 	local leaderstats = player:FindFirstChild("leaderstats")
 	if leaderstats then
 		leaderstats.Level.Value = data.Level
 		leaderstats.Grade.Value = grade.Name
+		leaderstats.Kills.Value = data.Kills or 0
 	end
 end
 
@@ -141,6 +164,78 @@ function PlayerData.Set(player, key, value)
 	profile.Dirty = true
 	sync(player)
 	changed:Fire(player, key)
+end
+
+-- Call after changing a table inside the data (Inventory, Quests...) so it saves and updates
+function PlayerData.MarkChanged(player, key)
+	local profile = profiles[player]
+	if not profile then
+		return
+	end
+	profile.Dirty = true
+	sync(player)
+	changed:Fire(player, key)
+end
+
+-- Add (or remove, with a negative amount) items. Returns false if they don't have enough.
+function PlayerData.AddItem(player, itemName, amount)
+	local data = PlayerData.Get(player)
+	if not data or not ItemConfig.Items[itemName] or type(amount) ~= "number" then
+		return false
+	end
+	amount = math.floor(amount)
+	local have = data.Inventory[itemName] or 0
+	if have + amount < 0 then
+		return false
+	end
+	local newCount = have + amount
+	data.Inventory[itemName] = newCount > 0 and newCount or nil
+	if newCount <= 0 and data.EquippedTool == itemName then
+		data.EquippedTool = nil
+		PlayerData.MarkChanged(player, "EquippedTool")
+	end
+	PlayerData.MarkChanged(player, "Inventory")
+	return true
+end
+
+function PlayerData.CountItem(player, itemName)
+	local data = PlayerData.Get(player)
+	return data and data.Inventory[itemName] or 0
+end
+
+--[[ Gives a reward table and returns a list of text like { "+500 Yen", "+2 Clan Spins" }.
+	rewards = { XP = 100, Yen = 500, ClanSpins = 1, CTSpins = 1, Items = { ["Healing Talisman"] = 2 } } ]]
+function PlayerData.GrantRewards(player, rewards)
+	local parts = {}
+	if type(rewards) ~= "table" then
+		return parts
+	end
+	if (rewards.XP or 0) > 0 then
+		PlayerData.AddXP(player, rewards.XP)
+		table.insert(parts, ("+%d XP"):format(rewards.XP))
+	end
+	if (rewards.Yen or 0) > 0 then
+		PlayerData.AddYen(player, rewards.Yen)
+		table.insert(parts, ("+%d Yen"):format(rewards.Yen))
+	end
+	if (rewards.ClanSpins or 0) > 0 then
+		PlayerData.Increment(player, "ClanSpins", rewards.ClanSpins)
+		table.insert(parts, ("+%d Clan Spin%s"):format(rewards.ClanSpins, rewards.ClanSpins == 1 and "" or "s"))
+	end
+	if (rewards.CTSpins or 0) > 0 then
+		PlayerData.Increment(player, "CTSpins", rewards.CTSpins)
+		table.insert(parts, ("+%d CT Spin%s"):format(rewards.CTSpins, rewards.CTSpins == 1 and "" or "s"))
+	end
+	if type(rewards.Items) == "table" then
+		for itemName, amount in rewards.Items do
+			if PlayerData.AddItem(player, itemName, amount) then
+				table.insert(parts, ("+%d %s"):format(amount, itemName))
+			else
+				warn("[PlayerData] Reward has an unknown item: " .. tostring(itemName))
+			end
+		end
+	end
+	return parts
 end
 
 function PlayerData.Increment(player, key, amount)
@@ -188,7 +283,8 @@ function PlayerData.AddXP(player, amount)
 
 	if leveled then
 		changed:Fire(player, "Level")
-		PlayerData.Notify(player, "LEVEL UP!  Level " .. data.Level, Color3.fromRGB(255, 215, 80))
+		PlayerData.Notify(player, "LEVEL UP!  Level " .. data.Level, Color3.fromRGB(255, 215, 80), "LevelUp")
+		PlayerData.FireEvent(player, "LevelUp", data.Level)
 		local newGrade = Progression.GetGrade(data.Level)
 		if newGrade.Name ~= oldGrade then
 			PlayerData.Notify(player, "PROMOTED TO " .. string.upper(newGrade.Name) .. " SORCERER", newGrade.Color)
@@ -215,6 +311,20 @@ local function save(player)
 	else
 		warn("[PlayerData] Save failed for " .. player.Name .. ": " .. tostring(err))
 	end
+end
+
+-- Save right away (used after Robux purchases). Returns true if it saved.
+function PlayerData.SaveNow(player)
+	local profile = profiles[player]
+	if not profile then
+		return false
+	end
+	if not store or not profile.Loaded then
+		return not store -- no DataStore in this place: nothing to save to
+	end
+	profile.Dirty = true
+	save(player)
+	return not profile.Dirty
 end
 
 local function load(player)
@@ -270,6 +380,9 @@ local function onPlayerAdded(player)
 	grade.Name = "Grade"
 	grade.Value = "Grade 4"
 	grade.Parent = leaderstats
+	local kills = Instance.new("IntValue")
+	kills.Name = "Kills"
+	kills.Parent = leaderstats
 	leaderstats.Parent = player
 
 	local profile = load(player)

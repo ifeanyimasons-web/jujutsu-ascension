@@ -68,6 +68,7 @@ local Progression = requireModule("ProgressionConfig")
 if not Config or not AbilityConfig or not Progression then
 	return
 end
+local SoundPlayer = requireModule("SoundPlayer") or { Play = function() end }
 
 local remote = ReplicatedStorage:WaitForChild("CombatRemote", 15)
 if not remote then
@@ -285,7 +286,16 @@ for i = 1, 4 do
 		ZIndex = 5,
 		Parent = frame,
 	})
-	slots[i] = { Frame = frame, Stroke = stroke, Cost = cost, Name = name, Shade = shade, Timer = timer }
+	-- Tap / click the slot to use the move (for phones)
+	local tap = create("TextButton", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Text = "",
+		ZIndex = 6,
+		Parent = frame,
+	})
+	tap:SetAttribute("Slot", i)
+	slots[i] = { Frame = frame, Stroke = stroke, Cost = cost, Name = name, Shade = shade, Timer = timer, Tap = tap }
 end
 
 -- Top-left: level, grade, XP, Yen, menu button
@@ -510,7 +520,10 @@ create("UIListLayout", {
 	Parent = toastList,
 })
 
-local function toast(text, color)
+local function toast(text, color, sound)
+	if sound then
+		SoundPlayer.Play(sound)
+	end
 	local label = create("TextLabel", {
 		AutomaticSize = Enum.AutomaticSize.XY,
 		Size = UDim2.fromOffset(0, 32),
@@ -837,6 +850,61 @@ UserInputService.InputEnded:Connect(function(input)
 	end
 end)
 
+-- Tapping ability slots
+for i, slot in slots do
+	slot.Tap.Activated:Connect(function()
+		tryAbility(i)
+	end)
+end
+
+-- Phone / tablet buttons: ATTACK, BLOCK, DASH
+if UserInputService.TouchEnabled then
+	local touchFrame = create("Frame", {
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(1, -20, 1, -190),
+		Size = UDim2.fromOffset(200, 150),
+		BackgroundTransparency = 1,
+		Parent = hud,
+	})
+	local function touchButton(text, position, size, color)
+		local b = create("TextButton", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = position,
+			Size = size,
+			BackgroundColor3 = color,
+			BackgroundTransparency = 0.25,
+			Font = Enum.Font.GothamBlack,
+			TextSize = 15,
+			TextColor3 = Color3.new(1, 1, 1),
+			Text = text,
+			Parent = touchFrame,
+		})
+		corner(b, 40)
+		return b
+	end
+	local attackButton = touchButton("ATTACK", UDim2.fromScale(0.7, 0.6), UDim2.fromOffset(84, 84), Color3.fromRGB(200, 50, 70))
+	local blockButton = touchButton("BLOCK", UDim2.fromScale(0.2, 0.75), UDim2.fromOffset(64, 64), Color3.fromRGB(60, 120, 220))
+	local dashButton = touchButton("DASH", UDim2.fromScale(0.3, 0.15), UDim2.fromOffset(60, 60), Color3.fromRGB(110, 60, 200))
+	attackButton.MouseButton1Down:Connect(function()
+		m1Held = true
+		tryM1()
+	end)
+	attackButton.MouseButton1Up:Connect(function()
+		m1Held = false
+	end)
+	attackButton.MouseLeave:Connect(function()
+		m1Held = false
+	end)
+	blockButton.MouseButton1Down:Connect(startBlock)
+	blockButton.MouseButton1Up:Connect(function()
+		stopBlock(true)
+	end)
+	blockButton.MouseLeave:Connect(function()
+		stopBlock(true)
+	end)
+	dashButton.Activated:Connect(tryDash)
+end
+
 -- Holding left click keeps punching
 RunService.Heartbeat:Connect(function()
 	if m1Held then
@@ -860,7 +928,46 @@ local FX_TEXT = {
 	Jackpot = "JACKPOT!",
 }
 
+local HIT_SOUNDS = {
+	Hit = "Hit",
+	Final = "HeavyHit",
+	Block = "Block",
+	GuardBreak = "GuardBreak",
+	BlackFlash = "BlackFlash",
+}
+
+local function particleBurst(position, color, count)
+	local holder = create("Part", {
+		Size = Vector3.one * 0.2,
+		Position = position,
+		Anchored = true,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		Transparency = 1,
+		Parent = workspace,
+	})
+	local emitter = create("ParticleEmitter", {
+		Color = ColorSequence.new(color),
+		LightEmission = 1,
+		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.6), NumberSequenceKeypoint.new(1, 0) }),
+		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) }),
+		Lifetime = NumberRange.new(0.2, 0.45),
+		Speed = NumberRange.new(18, 34),
+		SpreadAngle = Vector2.new(180, 180),
+		Drag = 6,
+		Rate = 0,
+		Parent = holder,
+	})
+	emitter:Emit(count)
+	Debris:AddItem(holder, 1)
+end
+
 local function hitEffect(position, kind)
+	SoundPlayer.Play(HIT_SOUNDS[kind] or "Hit", position)
+	if player:GetAttribute("Setting_Effects") == false then
+		return
+	end
 	local big = kind == "Final" or kind == "GuardBreak" or kind == "BlackFlash"
 	local part = create("Part", {
 		Shape = Enum.PartType.Ball,
@@ -885,9 +992,16 @@ local function hitEffect(position, kind)
 		part:Destroy()
 	end)
 	tween:Play()
+	particleBurst(position, FX_COLORS[kind] or FX_COLORS.Hit, kind == "BlackFlash" and 40 or (big and 20 or 8))
 end
 
 local function damageNumber(position, amount, kind)
+	if kind == "Jackpot" then
+		SoundPlayer.Play("Reward")
+	end
+	if player:GetAttribute("Setting_DamageNumbers") == false then
+		return
+	end
 	local anchor = create("Part", {
 		Size = Vector3.one * 0.1,
 		Position = position + Vector3.new(math.random(-10, 10) / 10, 2, math.random(-10, 10) / 10),
@@ -939,8 +1053,11 @@ if remote then
 			if track then
 				track:Play(0.05)
 			end
+			local moves = currentMoves()
+			local move = moves and moves[slot]
+			SoundPlayer.Play(move and move.Type == "Domain" and "Domain" or "Ability")
 		elseif action == "AbilityFail" then
-			toast(..., Color3.fromRGB(255, 120, 120))
+			toast(..., Color3.fromRGB(255, 120, 120), "Error")
 		end
 	end)
 end

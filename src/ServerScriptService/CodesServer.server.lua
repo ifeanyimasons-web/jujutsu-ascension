@@ -10,14 +10,6 @@ local Codes = require(ServerScriptService:WaitForChild("CodesConfig"))
 
 local REDEEM_COOLDOWN = 1
 
-local REWARD_NAMES = {
-	ClanSpins = "Clan Spins",
-	CTSpins = "CT Spins",
-	Yen = "Yen",
-	XP = "XP",
-}
-local REWARD_ORDER = { "ClanSpins", "CTSpins", "Yen", "XP" }
-
 -- Codes are matched without caring about upper/lower case or spaces
 local normalized = {}
 for name, info in Codes do
@@ -81,24 +73,10 @@ redeem.OnServerInvoke = function(player, rawCode)
 	redeemed[code] = true
 	PlayerData.Set(player, "Codes", redeemed)
 
-	local parts = {}
-	local rewards = info.Rewards or {}
-	for _, key in REWARD_ORDER do
-		local amount = rewards[key]
-		if type(amount) == "number" and amount > 0 then
-			if key == "XP" then
-				PlayerData.AddXP(player, amount)
-			elseif key == "Yen" then
-				PlayerData.AddYen(player, amount)
-			else
-				PlayerData.Increment(player, key, amount)
-			end
-			table.insert(parts, ("+%d %s"):format(amount, REWARD_NAMES[key]))
-		end
-	end
+	local parts = PlayerData.GrantRewards(player, info.Rewards)
 
 	local message = #parts > 0 and table.concat(parts, ", ") or "Code redeemed!"
-	PlayerData.Notify(player, "Code redeemed: " .. message, Color3.fromRGB(120, 255, 160))
+	PlayerData.Notify(player, "Code redeemed: " .. message, Color3.fromRGB(120, 255, 160), "Reward")
 	return { Ok = true, Message = message }
 end
 

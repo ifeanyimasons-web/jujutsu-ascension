@@ -3,6 +3,8 @@
 -- Numbers live in ReplicatedStorage.EnemyConfig.
 
 local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 
@@ -134,8 +136,10 @@ local function buildModel(info)
 	return model
 end
 
+-- curseName "Raid" spawns the raid boss (no respawn)
 spawnCurse = function(curseName, home)
-	local info = EnemyConfig.Curses[curseName]
+	local isRaid = curseName == "Raid"
+	local info = isRaid and EnemyConfig.Raid.Boss or EnemyConfig.Curses[curseName]
 	if not info then
 		warn("[Curses] Unknown curse type '" .. tostring(curseName) .. "' (check the Curse attribute)")
 		return
@@ -176,6 +180,7 @@ spawnCurse = function(curseName, home)
 		HealthFill = makeBillboard(model, info),
 		WalkTrack = loadAnimation(humanoid, EnemyConfig.Animations.Walk),
 		AttackTrack = loadAnimation(humanoid, EnemyConfig.Animations.Attack),
+		NextSlam = os.clock() + (info.SlamCooldown or 0),
 	}
 	if enemy.WalkTrack then
 		enemy.WalkTrack.Looped = true
@@ -198,12 +203,15 @@ spawnCurse = function(curseName, home)
 		task.delay(2.5, function()
 			model:Destroy()
 		end)
-		task.delay(info.RespawnTime or 20, spawnCurse, curseName, home)
+		if not isRaid then
+			task.delay(info.RespawnTime or 20, spawnCurse, curseName, home)
+		end
 	end)
 
 	if info.IsBoss then
 		PlayerData.NotifyAll("A " .. info.DisplayName .. " has appeared!", info.Glow)
 	end
+	return model
 end
 
 ---------------------------------------------------------------------
@@ -253,6 +261,65 @@ local function attack(enemy, targetCharacter)
 	})
 end
 
+-- Bosses: a telegraphed ground smash that hits everyone nearby
+local function slam(enemy)
+	local info, root = enemy.Info, enemy.Root
+	local radius = info.AttackRange * 1.8
+	enemy.Attacking = true
+	enemy.Humanoid:MoveTo(root.Position)
+	local center = root.Position - Vector3.new(0, 2.5 * (info.Scale or 1), 0)
+
+	-- Warning circle on the ground
+	local warning = Instance.new("Part")
+	warning.Shape = Enum.PartType.Cylinder
+	warning.Anchored = true
+	warning.CanCollide = false
+	warning.CanQuery = false
+	warning.CanTouch = false
+	warning.Material = Enum.Material.Neon
+	warning.Color = info.Glow
+	warning.Transparency = 0.6
+	warning.Size = Vector3.new(0.2, radius * 2, radius * 2)
+	warning.CFrame = CFrame.new(center) * CFrame.Angles(0, 0, math.rad(90))
+	warning.Parent = workspace
+	if enemy.AttackTrack then
+		enemy.AttackTrack:Play()
+	end
+	task.wait(1)
+	warning:Destroy()
+	enemy.Attacking = false
+	if enemy.Humanoid.Health <= 0 then
+		return
+	end
+
+	local blast = Instance.new("Part")
+	blast.Shape = Enum.PartType.Ball
+	blast.Anchored = true
+	blast.CanCollide = false
+	blast.CanQuery = false
+	blast.CanTouch = false
+	blast.Material = Enum.Material.Neon
+	blast.Color = info.Glow
+	blast.Transparency = 0.3
+	blast.Size = Vector3.one * 4
+	blast.Position = center
+	blast.Parent = workspace
+	TweenService:Create(blast, TweenInfo.new(0.4), { Size = Vector3.one * radius * 2, Transparency = 1 }):Play()
+	Debris:AddItem(blast, 0.45)
+
+	for _, player in Players:GetPlayers() do
+		local character, humanoid, playerRoot = Core.GetAlive(player)
+		if character and (playerRoot.Position - center).Magnitude <= radius + 2 then
+			local away = (playerRoot.Position - root.Position) * Vector3.new(1, 0, 1)
+			away = away.Magnitude > 0 and away.Unit or Vector3.zero
+			Core.DealDamage({ Character = enemy.Model, Kind = "Enemy" }, humanoid, info.Damage * 1.5, {
+				Stun = 1,
+				Knockback = away * 70 + Vector3.new(0, 35, 0),
+			})
+		end
+	end
+end
+
 local function step(enemy)
 	local humanoid, root, info = enemy.Humanoid, enemy.Root, enemy.Info
 	if humanoid.Health <= 0 or not root.Parent or enemy.Attacking then
@@ -261,6 +328,15 @@ local function step(enemy)
 	if Core.IsStunned(enemy.Model) then
 		humanoid:MoveTo(root.Position)
 		return
+	end
+
+	if info.SlamCooldown and enemy.Target and os.clock() >= enemy.NextSlam then
+		local targetRoot = enemy.Target:FindFirstChild("HumanoidRootPart")
+		if targetRoot and (targetRoot.Position - root.Position).Magnitude < info.AttackRange * 2.5 then
+			enemy.NextSlam = os.clock() + info.SlamCooldown
+			task.spawn(slam, enemy)
+			return
+		end
 	end
 
 	local fromHome = (root.Position - enemy.Home).Magnitude
@@ -334,8 +410,9 @@ Core.Killed:Connect(function(victimHumanoid, killer, credit)
 		return
 	end
 	local info = enemy.Info
+	local minShare = enemy.Name == "Raid" and EnemyConfig.Raid.MinShare or MIN_SHARE
 	for player, damage in credit do
-		if player.Parent == Players and (player == killer or damage >= info.MaxHealth * MIN_SHARE) then
+		if player.Parent == Players and (player == killer or damage >= info.MaxHealth * minShare) then
 			local mods = Core.GetModifiers(player)
 			local xp = math.floor(info.XP * mods.XPGain)
 			local yen = math.floor(math.random(info.Yen[1], info.Yen[2]) * mods.YenGain)
@@ -346,6 +423,15 @@ Core.Killed:Connect(function(victimHumanoid, killer, credit)
 				string.format("%s exorcised  +%d XP  +¥%d", info.DisplayName, xp, yen),
 				info.Glow
 			)
+			-- Item drops (each helper rolls on their own)
+			for _, drop in info.Drops or {} do
+				if math.random() < drop.Chance then
+					if PlayerData.AddItem(player, drop.Item, 1) then
+						PlayerData.Notify(player, "DROP: " .. drop.Item, Color3.fromRGB(255, 215, 90), "Reward")
+					end
+				end
+			end
+			PlayerData.FireEvent(player, "KillCurse", enemy.Name)
 			if player == killer then
 				PlayerData.Increment(player, "Kills", 1)
 				Core.AddEvolutionKill(player)
@@ -407,4 +493,71 @@ else
 	for _, spot in EnemyConfig.DefaultSpawns do
 		task.spawn(spawnCurse, spot.Curse, spot.Position)
 	end
+end
+
+---------------------------------------------------------------------
+-- RAID BOSS EVENT
+---------------------------------------------------------------------
+local raid = EnemyConfig.Raid
+local raidActive = false
+
+local function startRaid()
+	if raidActive or not raid or not raid.Boss then
+		return
+	end
+	raidActive = true
+	local spawnPart = workspace:FindFirstChild("RaidSpawn")
+	local position = (spawnPart and spawnPart:IsA("BasePart")) and spawnPart.Position or raid.DefaultSpawn
+	if spawnPart and spawnPart:IsA("BasePart") then
+		spawnPart.Transparency = 1
+		spawnPart.CanCollide = false
+	end
+
+	PlayerData.NotifyAll(
+		("RAID: %s appears in %d seconds!"):format(raid.Boss.DisplayName, raid.WarningSeconds or 30),
+		raid.Boss.Glow
+	)
+	workspace:SetAttribute("RaidStartsAt", workspace:GetServerTimeNow() + (raid.WarningSeconds or 30))
+	task.wait(raid.WarningSeconds or 30)
+
+	local model = spawnCurse("Raid", position)
+	workspace:SetAttribute("RaidStartsAt", nil)
+	if not model then
+		raidActive = false
+		return
+	end
+	workspace:SetAttribute("RaidActive", true)
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	local deadline = os.clock() + (raid.DespawnMinutes or 6) * 60
+	while model.Parent and humanoid.Health > 0 and os.clock() < deadline do
+		task.wait(1)
+	end
+	if model.Parent and humanoid.Health > 0 then
+		PlayerData.NotifyAll("The raid boss escaped...", Color3.fromRGB(200, 200, 200))
+		enemies[model] = nil
+		byHumanoid[humanoid] = nil
+		model:Destroy()
+	end
+	workspace:SetAttribute("RaidActive", nil)
+	raidActive = false
+end
+
+-- AdminServer's !raid command
+local raidSignal = ServerScriptService:FindFirstChild("StartRaid")
+if not raidSignal then
+	raidSignal = Instance.new("BindableEvent")
+	raidSignal.Name = "StartRaid"
+	raidSignal.Parent = ServerScriptService
+end
+raidSignal.Event:Connect(function()
+	task.spawn(startRaid)
+end)
+
+if raid and raid.Enabled then
+	task.spawn(function()
+		while true do
+			task.wait((raid.EveryMinutes or 20) * 60)
+			startRaid()
+		end
+	end)
 end
