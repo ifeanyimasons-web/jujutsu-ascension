@@ -3,7 +3,7 @@
 
 local CTConfig = {}
 
-CTConfig.StartingSpins = 10 -- CT spins a brand new player gets (separate from clan spins)
+-- Starting spins are set in ProgressionConfig
 
 -- Chance is a percent; they should add up to 100.
 CTConfig.Rarities = {

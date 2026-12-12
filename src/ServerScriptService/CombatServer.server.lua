@@ -1,346 +1,343 @@
--- CombatServer (Script) — put in ServerScriptService
--- Damage, hitboxes, stun, block and stats all happen here so exploiters can't fake them.
+-- CombatServer (Script, ServerScriptService)
+-- M1 combo, block, Z/X/C/V cursed technique moves, domain expansions, PvP rewards, training dummies.
+-- The damage maths lives in CombatCore; move numbers live in ReplicatedStorage.AbilityConfig.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+local RunService = game:GetService("RunService")
 local Debris = game:GetService("Debris")
+local TweenService = game:GetService("TweenService")
 
--- Built-in copy of CombatConfig, used if the real one is missing or broken
-local function defaultConfig()
-	local CombatConfig = {}
+local Core = require(ServerScriptService:WaitForChild("CombatCore"))
+local PlayerData = require(ServerScriptService:WaitForChild("PlayerData"))
+local AbilityConfig = require(ReplicatedStorage:WaitForChild("AbilityConfig"))
+local Progression = require(ReplicatedStorage:WaitForChild("ProgressionConfig"))
 
-	---------------------------------------------------------------------
-	-- ANIMATIONS: paste your animation IDs here, e.g. "rbxassetid://1234567890"
-	-- Leave a slot as "" and that move just plays no animation (nothing breaks).
-	---------------------------------------------------------------------
-	CombatConfig.Animations = {
-		M1_1 = "", -- first punch
-		M1_2 = "", -- second punch
-		M1_3 = "", -- third punch
-		M1_4 = "", -- final hit (knockback)
-		Block = "rbxassetid://90170401709296", -- plays once, then holds its last frame while block is held
-		Dash = "",
-		Hit = "", -- plays when you get hit
-	}
+local Config = Core.Config
+local remote = Core.Remote
 
-	---------------------------------------------------------------------
-	-- KEYBINDS (M1 is always left click)
-	---------------------------------------------------------------------
-	CombatConfig.Keys = {
-		Block = Enum.KeyCode.F,
-		Dash = Enum.KeyCode.Q,
-	}
+local effectsFolder = workspace:FindFirstChild("AbilityEffects") or Instance.new("Folder")
+effectsFolder.Name = "AbilityEffects"
+effectsFolder.Parent = workspace
 
-	---------------------------------------------------------------------
-	-- BASE STATS
-	---------------------------------------------------------------------
-	CombatConfig.BaseHealth = 100
-	CombatConfig.WalkSpeed = 16
-	CombatConfig.JumpHeight = 7.2
-	CombatConfig.MaxCE = 100 -- cursed energy
-	CombatConfig.CERegen = 5 -- cursed energy per second
+local states = {} -- [Player] = { Combo, LastM1, NextM1, Cooldowns = {}, Busy }
 
-	---------------------------------------------------------------------
-	-- M1 COMBO
-	---------------------------------------------------------------------
-	CombatConfig.ComboLength = 4
-	CombatConfig.M1Damage = 5 -- hits 1-3
-	CombatConfig.FinalHitDamage = 9 -- hit 4
-	CombatConfig.M1Cooldown = 0.35 -- time between punches
-	CombatConfig.FinalHitCooldown = 1.1 -- pause after the 4th hit before you can start again
-	CombatConfig.ComboResetTime = 1.0 -- stop punching this long and the combo starts over
-	CombatConfig.HitDelay = 0.12 -- wind-up before the punch lands
-	CombatConfig.HitboxSize = Vector3.new(5, 5, 5)
-	CombatConfig.HitboxOffset = 3.5 -- studs in front of you
-
-	CombatConfig.HitStun = 0.5 -- stun from hits 1-3
-	CombatConfig.FinalHitStun = 1.0 -- stun from hit 4
-	CombatConfig.StunWalkSpeed = 4
-	CombatConfig.KnockbackSpeed = 55
-	CombatConfig.KnockbackUp = 18
-
-	---------------------------------------------------------------------
-	-- BLOCK
-	---------------------------------------------------------------------
-	CombatConfig.BlockReduction = 0.75 -- blocks 75% of damage (only from the front)
-	CombatConfig.BlockWalkSpeed = 7
-	CombatConfig.GuardBreakStun = 1.4 -- the 4th hit breaks block and stuns this long
-
-	---------------------------------------------------------------------
-	-- DASH
-	---------------------------------------------------------------------
-	CombatConfig.DashSpeed = 70
-	CombatConfig.DashDuration = 0.22
-	CombatConfig.DashCooldown = 1.5
-
-	---------------------------------------------------------------------
-	-- CLAN AND CURSED TECHNIQUE BONUSES
-	-- Numbers are multipliers: 1.2 = +20%. Clans not listed have no combat bonus yet.
-	---------------------------------------------------------------------
-	CombatConfig.ClanBonuses = {
-		Maki = { M1Damage = 1.15 },
-		Panda = { MaxHealth = 1.2 },
-		Todo = { M1Damage = 1.2 },
-		Nanami = { LowHPDamage = 1.25 }, -- below 30% health
-		Inumaki = { CERegen = 1.2 },
-	}
-
-	CombatConfig.TechniqueBonuses = {
-		["Heavenly Restriction"] = { M1Damage = 1.25, WalkSpeed = 1.15, NoCE = true },
-	}
-
-	---------------------------------------------------------------------
-	-- TRAINING DUMMIES (spawned automatically so you can test combat)
-	---------------------------------------------------------------------
-	CombatConfig.SpawnTrainingDummies = true
-	CombatConfig.DummyHealth = 200
-	CombatConfig.DummyPositions = {
-		Vector3.new(0, 5, -20),
-		Vector3.new(12, 5, -20),
-		Vector3.new(-12, 5, -20),
-	}
-	return CombatConfig
+---------------------------------------------------------------------
+-- HELPERS
+---------------------------------------------------------------------
+local function flat(vector)
+	local v = vector * Vector3.new(1, 0, 1)
+	return v.Magnitude > 0.001 and v.Unit or Vector3.new(0, 0, -1)
 end
 
--- Load CombatConfig, falling back to the built-in settings if it's missing or broken
-local configProblem = nil
-local function loadConfig()
-	local Defaults = defaultConfig()
-	local found = {}
-	for _, child in ReplicatedStorage:GetChildren() do
-		if child.Name == "CombatConfig" then
-			table.insert(found, child)
-		end
+local function knockbackFrom(fromPosition, targetHumanoid, power)
+	local root = targetHumanoid.Parent:FindFirstChild("HumanoidRootPart")
+	if not root or not power or power == 0 then
+		return nil
 	end
-	if #found == 0 then
-		local waited = ReplicatedStorage:WaitForChild("CombatConfig", 10)
-		if waited then
-			found = { waited }
-		end
-	end
-	if #found == 0 then
-		configProblem = "No ModuleScript named 'CombatConfig' in ReplicatedStorage. Using built-in settings."
-		return Defaults
-	end
-	if #found > 1 then
-		configProblem = ("There are %d things named 'CombatConfig' in ReplicatedStorage. Delete all but one. "
-			.. "Using built-in settings until then."):format(#found)
-		return Defaults
-	end
-	local module = found[1]
-	if not module:IsA("ModuleScript") then
-		configProblem = "'CombatConfig' in ReplicatedStorage is a " .. module.ClassName .. ", it must be a ModuleScript. Using built-in settings."
-		return Defaults
-	end
-	local ok, result = pcall(require, module)
-	if not ok or type(result) ~= "table" then
-		configProblem = "CombatConfig has a mistake in it, so built-in settings are being used (combat still works). "
-			.. "To find the mistake: open CombatConfig and look for red underlines."
-		return Defaults
-	end
-	-- Fill in anything missing from the real config with the built-in values
-	for key, value in Defaults do
-		if result[key] == nil then
-			result[key] = value
-		end
-	end
-	return result
+	local direction = flat(root.Position - fromPosition)
+	return direction * power + Vector3.new(0, math.abs(power) * 0.3, 0)
 end
 
-local Config = loadConfig()
-if configProblem then
-	warn("[Combat] " .. configProblem)
+local function ultimateUnlocked(player)
+	if Progression.UnlockEverythingInStudio and RunService:IsStudio() then
+		return true
+	end
+	return Core.GetLevel(player) >= Progression.UltimateUnlockLevel
 end
 
-local remote = Instance.new("RemoteEvent")
-remote.Name = "CombatRemote"
-remote.Parent = ReplicatedStorage
+-- Plain glowing part used for effects; fades out and deletes itself
+local function effectPart(props)
+	local part = Instance.new("Part")
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Material = props.Material or Enum.Material.Neon
+	part.Shape = props.Shape or Enum.PartType.Block
+	part.Color = props.Color or Color3.new(1, 1, 1)
+	part.Transparency = props.Transparency or 0.2
+	part.Size = props.Size or Vector3.one
+	part.CFrame = props.CFrame or CFrame.new()
+	part.Parent = effectsFolder
+	if props.Life then
+		local tween = TweenService:Create(part, TweenInfo.new(props.Life), {
+			Transparency = 1,
+			Size = props.EndSize or part.Size,
+		})
+		tween:Play()
+		Debris:AddItem(part, props.Life + 0.05)
+	end
+	return part
+end
 
-local states = {} -- [Player] = { Combo, LastM1, NextM1 }
-
-local function serverNow()
-	return workspace:GetServerTimeNow()
+local function burst(position, radius, color, life)
+	effectPart({
+		Shape = Enum.PartType.Ball,
+		Color = color,
+		Size = Vector3.one * 2,
+		EndSize = Vector3.one * radius * 2,
+		CFrame = CFrame.new(position),
+		Transparency = 0.35,
+		Life = life or 0.35,
+	})
 end
 
 ---------------------------------------------------------------------
--- STATS
+-- MOVE TYPES
+-- each gets (player, character, root, move) and runs after the wind-up
 ---------------------------------------------------------------------
-local function getModifiers(player)
-	local mods = { M1Damage = 1, MaxHealth = 1, WalkSpeed = 1, CERegen = 1, MaxCE = 1, LowHPDamage = 1, NoCE = false }
-	if not player then
-		return mods
+local function source(player, character, move, kind)
+	return { Player = player, Character = character, Kind = kind or "Ability", Tags = move.Tags }
+end
+
+local MoveTypes = {}
+
+function MoveTypes.Melee(player, character, root, move)
+	local range, width = move.Range or 7, move.Width or 5
+	local boxCFrame = root.CFrame * CFrame.new(0, 0, -range / 2)
+	effectPart({
+		Color = move.Color,
+		Size = Vector3.new(width, 0.4, range),
+		EndSize = Vector3.new(width * 1.3, 0.1, range * 1.1),
+		CFrame = boxCFrame * CFrame.Angles(0, 0, math.rad(math.random(-35, 35))),
+		Transparency = 0.15,
+		Life = 0.25,
+	})
+	for _, target in Core.TargetsInBox(boxCFrame, Vector3.new(width, 6, range), character) do
+		local knock = move.Knockback and root.CFrame.LookVector * move.Knockback + Vector3.new(0, move.Knockback * 0.3, 0)
+		Core.DealDamage(source(player, character, move), target, move.Damage, { Stun = move.Stun, Knockback = knock })
 	end
-	local sources = {
-		Config.ClanBonuses[player:GetAttribute("Clan") or ""],
-		Config.TechniqueBonuses[player:GetAttribute("Technique") or ""],
-	}
-	for _, source in sources do
-		for key, value in source do
-			if type(value) == "number" then
-				mods[key] = (mods[key] or 1) * value
-			else
-				mods[key] = value
+end
+
+function MoveTypes.AoE(player, character, root, move)
+	local center = root.Position + root.CFrame.LookVector * (move.Offset or 0)
+	burst(center, move.Radius, move.Color, 0.45)
+	for _, target in Core.TargetsInRadius(center, move.Radius, character) do
+		Core.DealDamage(source(player, character, move), target, move.Damage, {
+			Stun = move.Stun,
+			Knockback = knockbackFrom(center, target, move.Knockback),
+		})
+	end
+end
+
+function MoveTypes.Dash(player, character, root, move)
+	local duration = 0.25
+	local direction = flat(root.CFrame.LookVector)
+	Core.Push(root, direction * ((move.Distance or 25) / duration), duration)
+	-- Trail while dashing
+	local trail = effectPart({
+		Shape = Enum.PartType.Ball,
+		Color = move.Color,
+		Size = Vector3.one * 4,
+		CFrame = root.CFrame,
+		Transparency = 0.5,
+	})
+	local start = os.clock()
+	while os.clock() - start < duration and root.Parent do
+		trail.CFrame = root.CFrame
+		task.wait()
+	end
+	trail:Destroy()
+	if not root.Parent then
+		return
+	end
+	MoveTypes.AoE(player, character, root, {
+		Radius = move.Radius or 8,
+		Offset = 2,
+		Damage = move.Damage,
+		Stun = move.Stun,
+		Knockback = move.Knockback,
+		Color = move.Color,
+		Tags = move.Tags,
+	})
+end
+
+function MoveTypes.Buff(_, character, _, move)
+	Core.AddBuff(character, move, move.Duration or 10, move.Color)
+	burst(character:GetPivot().Position, 7, move.Color, 0.5)
+end
+
+function MoveTypes.Swap(player, character, root, move)
+	local best, bestDistance = nil, move.Range or 60
+	for _, target in Core.TargetsInRadius(root.Position, move.Range or 60, character) do
+		local targetRoot = target.Parent.HumanoidRootPart
+		local offset = targetRoot.Position - root.Position
+		if offset.Magnitude < bestDistance and root.CFrame.LookVector:Dot(offset.Unit) > 0.4 then
+			best, bestDistance = target, offset.Magnitude
+		end
+	end
+	if not best then
+		return
+	end
+	local targetChar = best.Parent
+	local myCFrame, theirCFrame = character:GetPivot(), targetChar:GetPivot()
+	burst(myCFrame.Position, 4, move.Color, 0.25)
+	burst(theirCFrame.Position, 4, move.Color, 0.25)
+	character:PivotTo(theirCFrame)
+	targetChar:PivotTo(myCFrame)
+	Core.DealDamage(source(player, character, move), best, move.Damage, { Stun = move.Stun, IgnoreBlock = true })
+end
+
+local function fireProjectile(player, character, move, origin, direction)
+	local speed, range, radius = move.Speed or 120, move.Range or 100, move.Radius or 1
+	local part = effectPart({
+		Shape = Enum.PartType.Ball,
+		Color = move.Color,
+		Size = Vector3.one * radius * 2,
+		CFrame = CFrame.new(origin),
+		Transparency = 0.1,
+	})
+	local light = Instance.new("PointLight")
+	light.Color = move.Color or Color3.new(1, 1, 1)
+	light.Range = radius * 6 + 4
+	light.Parent = part
+
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	rayParams.FilterDescendantsInstances = { character, effectsFolder }
+
+	local position, travelled, hit = origin, 0, {}
+	local function explode(at)
+		burst(at, move.Explosion or radius * 2, move.Color, 0.35)
+		if move.Explosion then
+			for _, target in Core.TargetsInRadius(at, move.Explosion, character) do
+				if not hit[target] then
+					hit[target] = true
+					Core.DealDamage(source(player, character, move), target, move.Damage, {
+						Stun = move.Stun,
+						Knockback = knockbackFrom(at, target, move.Knockback),
+					})
+				end
 			end
 		end
 	end
-	return mods
-end
 
-local function isStunned(character)
-	return (character:GetAttribute("StunnedUntil") or 0) > serverNow()
-end
+	while travelled < range do
+		local dt = RunService.Heartbeat:Wait()
+		local step = math.min(speed * dt, range - travelled)
+		local wall = workspace:Raycast(position, direction * step, rayParams)
+		local nextPosition = wall and wall.Position or position + direction * step
+		travelled += step
 
-local function refreshMovement(character)
-	local humanoid = character:FindFirstChildOfClass("Humanoid")
-	if not humanoid then
-		return
-	end
-	if isStunned(character) then
-		humanoid.WalkSpeed = Config.StunWalkSpeed
-		humanoid.JumpHeight = 0
-	elseif character:GetAttribute("Blocking") then
-		humanoid.WalkSpeed = Config.BlockWalkSpeed
-		humanoid.JumpHeight = 0
-	else
-		humanoid.WalkSpeed = character:GetAttribute("BaseWalkSpeed") or Config.WalkSpeed
-		humanoid.JumpHeight = Config.JumpHeight
-	end
-end
-
-local function applyStats(player, character, fullHeal)
-	local humanoid = character:FindFirstChildOfClass("Humanoid")
-	if not humanoid then
-		return
-	end
-	local mods = getModifiers(player)
-
-	local newMax = Config.BaseHealth * mods.MaxHealth
-	local ratio = humanoid.MaxHealth > 0 and humanoid.Health / humanoid.MaxHealth or 1
-	humanoid.MaxHealth = newMax
-	humanoid.Health = fullHeal and newMax or newMax * ratio
-
-	character:SetAttribute("BaseWalkSpeed", Config.WalkSpeed * mods.WalkSpeed)
-
-	local maxCE = mods.NoCE and 0 or Config.MaxCE * mods.MaxCE
-	character:SetAttribute("MaxCE", maxCE)
-	local currentCE = character:GetAttribute("CE")
-	character:SetAttribute("CE", (fullHeal or currentCE == nil) and maxCE or math.min(currentCE, maxCE))
-
-	refreshMovement(character)
-end
-
----------------------------------------------------------------------
--- COMBAT HELPERS
----------------------------------------------------------------------
-local function stun(character, duration)
-	local untilTime = math.max(character:GetAttribute("StunnedUntil") or 0, serverNow() + duration)
-	character:SetAttribute("StunnedUntil", untilTime)
-	refreshMovement(character)
-	task.delay(duration + 0.05, function()
-		if character.Parent then
-			refreshMovement(character)
+		local stop = false
+		for _, target in Core.TargetsInRadius(nextPosition, radius + 1, character) do
+			if not hit[target] then
+				if move.Explosion then
+					explode(nextPosition)
+					stop = true
+					break
+				end
+				hit[target] = true
+				local knock = move.Knockback and direction * move.Knockback + Vector3.new(0, move.Knockback * 0.3, 0)
+				Core.DealDamage(source(player, character, move), target, move.Damage, { Stun = move.Stun, Knockback = knock })
+				if not move.Pierce then
+					stop = true
+					break
+				end
+			end
 		end
-	end)
-end
 
-local function setBlocking(character, blocking)
-	character:SetAttribute("Blocking", blocking)
-	refreshMovement(character)
-end
-
-local function knockback(targetRoot, direction)
-	local attachment = Instance.new("Attachment")
-	attachment.Parent = targetRoot
-	local velocity = Instance.new("LinearVelocity")
-	velocity.Attachment0 = attachment
-	velocity.MaxForce = math.huge
-	velocity.VectorVelocity = direction * Config.KnockbackSpeed + Vector3.new(0, Config.KnockbackUp, 0)
-	velocity.Parent = targetRoot
-	Debris:AddItem(velocity, 0.2)
-	Debris:AddItem(attachment, 0.2)
-end
-
-local function getTargets(character, root)
-	local params = OverlapParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { character }
-	local boxCFrame = root.CFrame * CFrame.new(0, 0, -Config.HitboxOffset)
-	local parts = workspace:GetPartBoundsInBox(boxCFrame, Config.HitboxSize, params)
-
-	local seen, targets = {}, {}
-	for _, part in parts do
-		local model = part:FindFirstAncestorOfClass("Model")
-		local humanoid = model and model:FindFirstChildOfClass("Humanoid")
-		if humanoid and humanoid.Health > 0 and not seen[humanoid] and model:FindFirstChild("HumanoidRootPart") then
-			seen[humanoid] = true
-			table.insert(targets, humanoid)
+		position = nextPosition
+		part.CFrame = CFrame.new(position)
+		if stop then
+			break
+		end
+		if wall and not (wall.Instance and wall.Instance.Parent and wall.Instance.Parent:FindFirstChildOfClass("Humanoid")) then
+			if move.Explosion then
+				explode(position)
+			end
+			break
 		end
 	end
-	return targets
+	if travelled >= range and move.Explosion then
+		explode(position)
+	end
+	part:Destroy()
 end
 
-local function hitTarget(attacker, attackerChar, attackerRoot, targetHumanoid, isFinal)
-	local targetChar = targetHumanoid.Parent
-	local targetRoot = targetChar:FindFirstChild("HumanoidRootPart")
-	if not targetRoot then
-		return
+function MoveTypes.Projectile(player, character, root, move)
+	local count = move.Count or 1
+	local spread = move.Spread or 0
+	local origin = root.Position + root.CFrame.LookVector * 2.5
+	for i = 1, count do
+		local angle = count > 1 and (i - (count + 1) / 2) * spread / (count - 1) * 2 or 0
+		local direction = (root.CFrame * CFrame.Angles(0, math.rad(angle), 0)).LookVector
+		task.spawn(fireProjectile, player, character, move, origin, direction)
 	end
+end
 
-	-- Damage with clan/CT bonuses
-	local mods = getModifiers(attacker)
-	local damage = (isFinal and Config.FinalHitDamage or Config.M1Damage) * mods.M1Damage
-	local attackerHumanoid = attackerChar:FindFirstChildOfClass("Humanoid")
-	if attackerHumanoid and attackerHumanoid.Health / attackerHumanoid.MaxHealth < 0.3 then
-		damage *= mods.LowHPDamage
-	end
+local activeDomains = {} -- [character] = dome part
 
-	-- Blocking only works if the target is facing the attacker
-	local toAttacker = attackerRoot.Position - targetRoot.Position
-	local facing = toAttacker.Magnitude > 0 and targetRoot.CFrame.LookVector:Dot(toAttacker.Unit) > 0
-	local kind
+function MoveTypes.Domain(player, character, root, move)
+	local center = root.Position
+	local radius, duration = move.Radius or 40, move.Duration or 8
 
-	if targetChar:GetAttribute("Blocking") and facing then
-		if isFinal then
-			kind = "GuardBreak"
-			setBlocking(targetChar, false)
-			stun(targetChar, Config.GuardBreakStun)
-		else
-			kind = "Block"
-			damage *= 1 - Config.BlockReduction
-		end
-	else
-		kind = isFinal and "Final" or "Hit"
-		stun(targetChar, isFinal and Config.FinalHitStun or Config.HitStun)
-		if isFinal then
-			local direction = (targetRoot.Position - attackerRoot.Position) * Vector3.new(1, 0, 1)
-			direction = direction.Magnitude > 0 and direction.Unit or attackerRoot.CFrame.LookVector
-			knockback(targetRoot, direction)
+	-- Domain clash: casting inside someone else's domain shatters both
+	for otherCharacter, otherDome in activeDomains do
+		if otherCharacter ~= character and (otherDome.Position - center).Magnitude < radius then
+			PlayerData.NotifyAll("DOMAIN CLASH!", Color3.fromRGB(255, 255, 255))
+			otherDome:SetAttribute("Broken", true)
+			burst(center, radius, move.Color, 0.8)
+			return
 		end
 	end
 
-	damage = math.floor(damage * 10 + 0.5) / 10
-	targetHumanoid:TakeDamage(damage)
-	remote:FireAllClients("HitFX", targetRoot.Position, kind)
-	remote:FireClient(attacker, "Damage", targetRoot.Position, damage, kind)
+	local dome = effectPart({
+		Shape = Enum.PartType.Ball,
+		Material = Enum.Material.ForceField,
+		Color = move.Color,
+		Size = Vector3.one * 4,
+		CFrame = CFrame.new(center),
+		Transparency = 0,
+	})
+	TweenService:Create(dome, TweenInfo.new(0.6), { Size = Vector3.one * radius * 2 }):Play()
+	local floor = effectPart({
+		Shape = Enum.PartType.Cylinder,
+		Color = move.Color,
+		Size = Vector3.new(0.3, radius * 2, radius * 2),
+		CFrame = CFrame.new(center - Vector3.new(0, 2.8, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+		Transparency = 0.4,
+	})
+	activeDomains[character] = dome
+	Core.AddBuff(character, { DamageMult = move.DamageMult or 1.25 }, duration, move.Color)
+	if player then
+		PlayerData.NotifyAll(player.DisplayName .. ": DOMAIN EXPANSION — " .. string.upper(move.Name), move.Color)
+	end
+
+	local elapsed = 0
+	while elapsed < duration and not dome:GetAttribute("Broken") do
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		if not character.Parent or not humanoid or humanoid.Health <= 0 then
+			break
+		end
+		for _, target in Core.TargetsInRadius(center, radius, character) do
+			Core.DealDamage(
+				source(player, character, move, "Domain"),
+				target,
+				move.TickDamage or 8,
+				{ Stun = (move.TickRate or 0.5) + 0.1, IgnoreBlock = true }
+			)
+		end
+		elapsed += task.wait(move.TickRate or 0.5)
+	end
+
+	activeDomains[character] = nil
+	TweenService:Create(dome, TweenInfo.new(0.5), { Transparency = 1 }):Play()
+	TweenService:Create(floor, TweenInfo.new(0.5), { Transparency = 1 }):Play()
+	Debris:AddItem(dome, 0.6)
+	Debris:AddItem(floor, 0.6)
 end
 
 ---------------------------------------------------------------------
 -- ACTIONS FROM THE CLIENT
 ---------------------------------------------------------------------
-local function getAliveCharacter(player)
-	local character = player.Character
-	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	local root = character and character:FindFirstChild("HumanoidRootPart")
-	if humanoid and root and humanoid.Health > 0 then
-		return character, humanoid, root
-	end
-	return nil
-end
-
 local function onM1(player)
-	local character, _, root = getAliveCharacter(player)
+	local character, _, root = Core.GetAlive(player)
 	local state = states[player]
-	if not character or not state or isStunned(character) or character:GetAttribute("Blocking") then
+	if not character or not state or state.Busy or Core.IsStunned(character) or character:GetAttribute("Blocking") then
 		return
 	end
 
@@ -358,11 +355,23 @@ local function onM1(player)
 
 	task.delay(Config.HitDelay, function()
 		-- Getting hit during the wind-up cancels the punch
-		if not getAliveCharacter(player) or player.Character ~= character or isStunned(character) then
+		if player.Character ~= character or not Core.GetAlive(player) or Core.IsStunned(character) then
 			return
 		end
-		for _, target in getTargets(character, root) do
-			hitTarget(player, character, root, target, isFinal)
+		local boxCFrame = root.CFrame * CFrame.new(0, 0, -Config.HitboxOffset)
+		for _, target in Core.TargetsInBox(boxCFrame, Config.HitboxSize, character) do
+			local knock = nil
+			if isFinal then
+				local targetRoot = target.Parent.HumanoidRootPart
+				knock = flat(targetRoot.Position - root.Position) * Config.KnockbackSpeed
+					+ Vector3.new(0, Config.KnockbackUp, 0)
+			end
+			Core.DealDamage(
+				{ Player = player, Character = character, Kind = "M1", IsFinal = isFinal },
+				target,
+				isFinal and Config.FinalHitDamage or Config.M1Damage,
+				{ Stun = isFinal and Config.FinalHitStun or Config.HitStun, Knockback = knock }
+			)
 		end
 	end)
 end
@@ -371,14 +380,81 @@ local function onBlock(player, wantsBlock)
 	if type(wantsBlock) ~= "boolean" then
 		return
 	end
-	local character = getAliveCharacter(player)
+	local character = Core.GetAlive(player)
 	if not character then
 		return
 	end
-	if wantsBlock and isStunned(character) then
+	if wantsBlock and Core.IsStunned(character) then
 		return
 	end
-	setBlocking(character, wantsBlock)
+	Core.SetBlocking(character, wantsBlock)
+end
+
+local function fail(player, message)
+	remote:FireClient(player, "AbilityFail", message)
+end
+
+local function onAbility(player, slot)
+	if type(slot) ~= "number" or slot ~= slot then
+		return
+	end
+	slot = math.floor(slot)
+	local character, _, root = Core.GetAlive(player)
+	local state = states[player]
+	if not character or not state then
+		return
+	end
+
+	local moves = AbilityConfig.GetMoves(player:GetAttribute("Technique"))
+	if not moves then
+		fail(player, "Spin a Cursed Technique first!")
+		return
+	end
+	local move = moves[slot]
+	if not move then
+		fail(player, "Your technique has no move on that key.")
+		return
+	end
+	local runner = MoveTypes[move.Type]
+	if not runner then
+		warn("[Combat] Unknown move type: " .. tostring(move.Type))
+		return
+	end
+	if move.Ultimate and not ultimateUnlocked(player) then
+		fail(player, "Ultimate unlocks at level " .. Progression.UltimateUnlockLevel)
+		return
+	end
+	if state.Busy or Core.IsStunned(character) or character:GetAttribute("Blocking") then
+		return
+	end
+	local now = os.clock()
+	if (state.Cooldowns[slot] or 0) > now then
+		return
+	end
+	if not Core.SpendCE(player, character, move.CE or 0) then
+		fail(player, "Not enough cursed energy!")
+		return
+	end
+
+	state.Cooldowns[slot] = now + (move.Cooldown or 5)
+	state.Busy = true
+	remote:FireClient(player, "AbilityStart", slot, move.Cooldown or 5)
+
+	task.spawn(function()
+		task.wait(move.Windup or 0.2)
+		state.Busy = false
+		-- Getting stunned during the wind-up cancels the move (ultimates can't be cancelled)
+		if player.Character ~= character or not Core.GetAlive(player) then
+			return
+		end
+		if Core.IsStunned(character) and not move.Ultimate then
+			return
+		end
+		local ok, err = pcall(runner, player, character, root, move)
+		if not ok then
+			warn("[Combat] " .. move.Name .. " errored: " .. tostring(err))
+		end
+	end)
 end
 
 remote.OnServerEvent:Connect(function(player, action, ...)
@@ -386,6 +462,8 @@ remote.OnServerEvent:Connect(function(player, action, ...)
 		onM1(player)
 	elseif action == "Block" then
 		onBlock(player, ...)
+	elseif action == "Ability" then
+		onAbility(player, ...)
 	end
 end)
 
@@ -394,8 +472,10 @@ end)
 ---------------------------------------------------------------------
 local function onCharacterAdded(player, character)
 	character:WaitForChild("Humanoid")
-	states[player] = { Combo = 0, LastM1 = 0, NextM1 = 0 }
-	applyStats(player, character, true)
+	local old = states[player]
+	-- Cooldowns carry over through death so you can't reset them by resetting
+	states[player] = { Combo = 0, LastM1 = 0, NextM1 = 0, Cooldowns = old and old.Cooldowns or {}, Busy = false }
+	Core.ApplyStats(player, character, true)
 end
 
 local function onPlayerAdded(player)
@@ -405,11 +485,11 @@ local function onPlayerAdded(player)
 	if player.Character then
 		task.spawn(onCharacterAdded, player, player.Character)
 	end
-	-- Clan / CT can load or change after spawning
-	for _, attribute in { "Clan", "Technique" } do
+	-- Clan / CT / level can load or change after spawning
+	for _, attribute in { "Clan", "Technique", "Level" } do
 		player:GetAttributeChangedSignal(attribute):Connect(function()
 			if player.Character then
-				applyStats(player, player.Character, false)
+				Core.ApplyStats(player, player.Character, attribute ~= "Level")
 			end
 		end)
 	end
@@ -417,10 +497,30 @@ end
 
 Players.PlayerAdded:Connect(onPlayerAdded)
 for _, player in Players:GetPlayers() do
-	onPlayerAdded(player)
+	task.spawn(onPlayerAdded, player)
 end
 Players.PlayerRemoving:Connect(function(player)
 	states[player] = nil
+end)
+
+-- PvP rewards
+Core.Killed:Connect(function(victimHumanoid, killer)
+	local victim = Players:GetPlayerFromCharacter(victimHumanoid.Parent)
+	if not victim or not killer or killer == victim or killer.Parent ~= Players then
+		return
+	end
+	local mods = Core.GetModifiers(killer)
+	local xp = (Progression.PvPKillXP + Progression.PvPKillXPPerLevel * Core.GetLevel(victim)) * mods.XPGain
+	local yen = Progression.PvPKillYen * mods.YenGain
+	PlayerData.AddXP(killer, xp)
+	PlayerData.AddYen(killer, yen)
+	PlayerData.Increment(killer, "Kills", 1)
+	Core.AddEvolutionKill(killer)
+	PlayerData.Notify(
+		killer,
+		string.format("Defeated %s  +%d XP  +¥%d", victim.DisplayName, xp, yen),
+		Color3.fromRGB(255, 120, 120)
+	)
 end)
 
 -- Cursed energy regeneration
@@ -433,7 +533,7 @@ task.spawn(function()
 				local maxCE = character:GetAttribute("MaxCE") or 0
 				local ce = character:GetAttribute("CE") or 0
 				if ce < maxCE then
-					local regen = Config.CERegen * getModifiers(player).CERegen
+					local regen = Config.CERegen * Core.GetModifiers(player).CERegen
 					character:SetAttribute("CE", math.min(maxCE, ce + regen * dt))
 				end
 			end
@@ -451,7 +551,7 @@ local function spawnDummy(position)
 		Players.CreateHumanoidModelFromDescription,
 		Players,
 		Instance.new("HumanoidDescription"),
-		Enum.HumanoidRigType.R15
+		Enum.HumanoidRigType.R6
 	)
 	if not ok then
 		warn("[Combat] Couldn't create training dummy:", model)

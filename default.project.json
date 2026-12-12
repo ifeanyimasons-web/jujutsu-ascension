@@ -2,36 +2,69 @@
   "name": "JujutsuAscension",
   "tree": {
     "$className": "DataModel",
-
     "ReplicatedFirst": {
       "$className": "ReplicatedFirst",
       "$ignoreUnknownInstances": true,
-      "LoadingScreen": { "$path": "src/ReplicatedFirst/LoadingScreen.client.lua" }
+      "LoadingScreen": {
+        "$path": "src/ReplicatedFirst/LoadingScreen.client.lua"
+      }
     },
-
     "ReplicatedStorage": {
       "$className": "ReplicatedStorage",
       "$ignoreUnknownInstances": true,
-      "ClanConfig": { "$path": "src/ReplicatedStorage/ClanConfig.lua" },
-      "CTConfig": { "$path": "src/ReplicatedStorage/CTConfig.lua" },
-      "CombatConfig": { "$path": "src/ReplicatedStorage/CombatConfig.lua" }
+      "ClanConfig": {
+        "$path": "src/ReplicatedStorage/ClanConfig.lua"
+      },
+      "CTConfig": {
+        "$path": "src/ReplicatedStorage/CTConfig.lua"
+      },
+      "CombatConfig": {
+        "$path": "src/ReplicatedStorage/CombatConfig.lua"
+      },
+      "AbilityConfig": {
+        "$path": "src/ReplicatedStorage/AbilityConfig.lua"
+      },
+      "ProgressionConfig": {
+        "$path": "src/ReplicatedStorage/ProgressionConfig.lua"
+      },
+      "EnemyConfig": {
+        "$path": "src/ReplicatedStorage/EnemyConfig.lua"
+      }
     },
-
     "ServerScriptService": {
       "$className": "ServerScriptService",
       "$ignoreUnknownInstances": true,
-      "ClanServer": { "$path": "src/ServerScriptService/ClanServer.server.lua" },
-      "CTServer": { "$path": "src/ServerScriptService/CTServer.server.lua" },
-      "CombatServer": { "$path": "src/ServerScriptService/CombatServer.server.lua" }
+      "PlayerData": {
+        "$path": "src/ServerScriptService/PlayerData.lua"
+      },
+      "CombatCore": {
+        "$path": "src/ServerScriptService/CombatCore.lua"
+      },
+      "CodesConfig": {
+        "$path": "src/ServerScriptService/CodesConfig.lua"
+      },
+      "SpinServer": {
+        "$path": "src/ServerScriptService/SpinServer.server.lua"
+      },
+      "CodesServer": {
+        "$path": "src/ServerScriptService/CodesServer.server.lua"
+      },
+      "CombatServer": {
+        "$path": "src/ServerScriptService/CombatServer.server.lua"
+      },
+      "EnemyServer": {
+        "$path": "src/ServerScriptService/EnemyServer.server.lua"
+      }
     },
-
     "StarterPlayer": {
       "$className": "StarterPlayer",
       "$ignoreUnknownInstances": true,
       "StarterPlayerScripts": {
         "$className": "StarterPlayerScripts",
         "$ignoreUnknownInstances": true,
-        "CombatClient": { "$path": "src/StarterPlayerScripts/CombatClient.client.lua" }
+        "CombatClient": {
+          "$path": "src/StarterPlayerScripts/CombatClient.client.lua"
+        }
       }
     }
   }
